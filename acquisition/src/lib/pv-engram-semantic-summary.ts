@@ -21,6 +21,12 @@ export interface PvEngramSemanticSummary {
 
 interface EngramDocument {
   readonly storageKey: string;
+  /**
+   * Legacy reports predate an explicit outcome.  Their inputs were the
+   * already-confirmed control population, so retain them; a modern report
+   * must explicitly say INDEXED before it contributes to the graph.
+   */
+  readonly outcome: string | null;
   readonly exitCode: number;
   readonly nodes: number;
   readonly edges: number;
@@ -68,6 +74,7 @@ function engramDocument(value: unknown, where: string): EngramDocument {
   }
   return {
     storageKey: requiredString(value, "storage_key", where),
+    outcome: value.outcome === undefined ? null : requiredString(value, "outcome", where),
     exitCode: requiredNonNegativeInteger(engram, "exit_code", `${where}.engram`),
     nodes: requiredNonNegativeInteger(engram, "nodes", `${where}.engram`),
     edges: requiredNonNegativeInteger(engram, "edges", `${where}.engram`),
@@ -137,6 +144,7 @@ export function summarizePvEngramSemantic(
   let edges = 0;
   const entityCounts: Record<string, number> = {};
   for (const document of documents.values()) {
+    if (document.outcome !== null && document.outcome !== "INDEXED") continue;
     if (document.exitCode !== 0) {
       engramFailures += 1;
       continue;

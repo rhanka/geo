@@ -47,6 +47,8 @@ function isSupersededEarlyCheckpoint(name: string): boolean {
 
 interface EngramDocument {
   readonly storage_key: string;
+  /** Null only for legacy confirmed-only reports without a terminal outcome. */
+  readonly outcome: string | null;
   readonly engram: { readonly exit_code: number; readonly nodes: number; readonly edges: number };
 }
 
@@ -148,6 +150,7 @@ function parseEngramDocument(value: unknown, where: string): EngramDocument {
   if (!isRecord(engram)) throw new Error(`${where}.engram doit être un objet`);
   return {
     storage_key: requiredString(value, "storage_key", where),
+    outcome: value.outcome === undefined ? null : requiredString(value, "outcome", where),
     engram: {
       exit_code: requiredInteger(engram, "exit_code", `${where}.engram`),
       nodes: requiredInteger(engram, "nodes", `${where}.engram`),
@@ -200,6 +203,7 @@ function successfulGraph(documents: ReadonlyMap<string, EngramDocument>): Indexe
   let edges = 0;
   const indexed = new Map<string, EngramDocument>();
   for (const [key, document] of documents) {
+    if (document.outcome !== null && document.outcome !== "INDEXED") continue;
     if (document.engram.exit_code !== 0 || document.engram.nodes === 0) continue;
     indexed.set(key, document);
     nodes += document.engram.nodes;
