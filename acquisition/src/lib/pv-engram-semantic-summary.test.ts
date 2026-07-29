@@ -49,12 +49,12 @@ describe("summarizePvEngramSemantic", () => {
       unique_captured_pvs: 3,
       duplicate_eligible_records: 1,
       processed_pvs: 3,
-      indexed_pvs: 2,
-      unindexed_pvs: 1,
+      indexed_pvs: 1,
+      unindexed_pvs: 2,
       engram_failures: 1,
       zero_node_pvs: 1,
       graph: { nodes: 2, edges: 1 },
-      entity_counts: { Document: 2, Zone: 1 },
+      entity_counts: { Document: 1, Zone: 1 },
     });
   });
 
@@ -71,5 +71,32 @@ describe("summarizePvEngramSemantic", () => {
         },
       },
     ])).toThrow("absent de l'univers de classification");
+  });
+
+  it("replaces an explicitly superseded zero-node document without double-counting it", () => {
+    const summary = summarizePvEngramSemantic([
+      { path: "classification.json", value: { lines: [
+        { classification: "PV_LISIBLE_PROPRIETAIRE_CONFIRME", storage_key: "cas/a" },
+      ] } },
+    ], [
+      { path: "engram-original.json", value: { documents: [
+        { storage_key: "cas/a", entity_counts: {}, engram: { exit_code: 0, nodes: 0, edges: 0 } },
+      ] } },
+      { path: "engram-reindex.json", value: {
+        supersedes_storage_keys: ["cas/a"],
+        documents: [
+          { storage_key: "cas/a", entity_counts: { Document: 1 }, engram: { exit_code: 0, nodes: 1, edges: 0 } },
+        ],
+      } },
+    ]);
+
+    expect(summary).toMatchObject({
+      processed_pvs: 1,
+      indexed_pvs: 1,
+      unindexed_pvs: 0,
+      zero_node_pvs: 0,
+      graph: { nodes: 1, edges: 0 },
+      entity_counts: { Document: 1 },
+    });
   });
 });
