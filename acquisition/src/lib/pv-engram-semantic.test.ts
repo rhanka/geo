@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { validateExtraction } from "@sentropic/engram";
 
-import { analyzeZoneGazetteerMatchMode, classifyRegulationLegalQuality, extractPvSemantic, printedMunicipalityOwners } from "./pv-engram-semantic.js";
+import { analyzeZoneGazetteerMatchMode, classifyRegulationLegalQuality, extractPvSemantic, printedMunicipalityOwners, validateExtraction } from "./pv-engram-semantic.js";
 
 const municipalities = [
   { slug: "albertville", name: "Albertville" },
