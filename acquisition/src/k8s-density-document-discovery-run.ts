@@ -131,7 +131,7 @@ spec:
           imagePullPolicy: IfNotPresent
           # No shell in the hardened capture image: node imports tsx itself.
           command:
-            - /usr/bin/node
+            - node
             - --import
             - tsx
             - src/density-document-discovery-run.ts

@@ -56,7 +56,7 @@ RUN cd acquisition && node --import tsx -e 'import("./src/captured-normes-extrac
 # ─────────────────────────────────────────────────────────────────────────────
 # Stage 2 — runtime: hardened node + poppler. No RUN (no shell).
 # ─────────────────────────────────────────────────────────────────────────────
-FROM ghcr.io/rhanka/base/node-poppler:26@sha256:37f494f8841fd68e3789b985578bed8b6d0c14d88d3d9d5f86b6d0efe1842cbf
+FROM ghcr.io/rhanka/base/node-poppler:26@sha256:5712027d54199d8d788d250fda1179addb9b514e0f250c74b980de5a13690866
 
 WORKDIR /geo
 ENV NODE_PATH="/geo/acquisition/node_modules"

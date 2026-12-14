@@ -65,7 +65,7 @@ RUN npm prune --omit=dev
 # is set with COPY --chown and the data-dir bridge runs at container start
 # (deploy/docker-entrypoint.cjs), never at build time.
 # ─────────────────────────────────────────────────────────────────────────────
-FROM ghcr.io/rhanka/base/node:26@sha256:abcff2bc40aa75be861d575055241440281784e4addb84c5341c7797bafd2592 AS runtime
+FROM ghcr.io/rhanka/base/node:26@sha256:f1c4092f4e76e2aabea0e664a63e2f87be4939e8ac9d68e40d420adda87ccaf0 AS runtime
 WORKDIR /app
 
 ENV NODE_ENV=production \
