@@ -70,9 +70,7 @@ spec:
           containers:
             - name: freshness
               image: "ghcr.io/rhanka/geo-api@sha256:c2f03fd55ffed513f0112b3877cafde4fb383f758e8d5171feb2a2fcbef69373"
-              # /usr/bin/node = the hardened geo-api layout (base/node: no shell, node
-              # at /usr/bin/node). Re-pin the digest above in the same move (conductor).
-              command: ["/usr/bin/node", "/opt/backup/backup-daily.cjs", "freshness"]
+              command: ["node", "/opt/backup/backup-daily.cjs", "freshness"]
               env:
                 - { name: NODE_PATH, value: "/app/node_modules" }
                 - { name: NODE_OPTIONS, value: "--max-old-space-size=96 --dns-result-order=ipv4first" }

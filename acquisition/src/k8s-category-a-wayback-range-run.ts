@@ -79,7 +79,7 @@ spec:
           image: ${image}
           imagePullPolicy: IfNotPresent
           # No shell in the hardened capture image: node imports tsx itself.
-          command: ["/usr/bin/node", "--import", "tsx", "src/category-a-wayback-range-run.ts"]
+          command: ["node", "--import", "tsx", "src/category-a-wayback-range-run.ts"]
           env:
             - name: WORKLIST
               value: "${key}"

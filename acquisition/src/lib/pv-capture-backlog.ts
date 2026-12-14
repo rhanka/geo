@@ -606,7 +606,7 @@ spec:
               image: ${manifest.image}
               imagePullPolicy: IfNotPresent
               # No shell in the hardened capture image: node imports tsx itself.
-              command: ["/usr/bin/node", "--import", "tsx", "src/pv-capture-backlog-run.ts"]
+              command: ["node", "--import", "tsx", "src/pv-capture-backlog-run.ts"]
               env:
                 - name: PV_CAPTURE_BACKLOG_ID
                   value: "${manifest.id}"

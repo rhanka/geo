@@ -43,6 +43,8 @@ function main() {
 
   const argv = process.argv.slice(2);
   if (argv.length === 0) fail("no command to run (pass one, e.g. packages/geo/dist/api/server.js)");
+  // A legacy `node <script>` override (the former CMD form) means this interpreter.
+  if (argv[0] === "node") argv[0] = process.execPath;
 
   // An absolute first argument is the command itself; a relative one is a script
   // for this interpreter (the image CMD), so it is run through node.

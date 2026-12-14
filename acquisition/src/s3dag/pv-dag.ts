@@ -28,7 +28,7 @@ function node(nodeId: string, opts: PvCanaryDagOptions, needs?: readonly string[
   const spec: K8sNodeSpec = {
     image: opts.image,
     // No shell in the hardened capture image: node imports tsx itself.
-    command: ["/usr/bin/node", "--import", "tsx", "src/s3dag/canary-node-run.ts"],
+    command: ["node", "--import", "tsx", "src/s3dag/canary-node-run.ts"],
     args: [nodeId],
     envFrom: [opts.s3SecretName],
     resources: { requests: { cpu: "50m", memory: "64Mi" }, limits: { cpu: "200m", memory: "256Mi" } },
