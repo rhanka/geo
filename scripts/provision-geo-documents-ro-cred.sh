@@ -9,6 +9,7 @@
 # Env :
 #   EXISTING_USER_ID  (optionnel) reprend un user deja cree (skip step 1)
 #   PRUNE_USER_ID     (optionnel) supprime ce user d'abord (nettoyage)
+#   OUT_ENV           (requis) fichier env cible, hors depot, ecrit en chmod 600
 # Non-secret : OVH_CLOUD_PROJECT_SERVICE = identifiant de projet. Reversible.
 set -euo pipefail
 
@@ -16,7 +17,7 @@ export OVH_CLOUD_PROJECT_SERVICE="${OVH_CLOUD_PROJECT_SERVICE:-9056dbb240a04d258
 BUCKET="sentropic-geo"
 DESC="geo-documents-ro immo-preprod 511 readOnly sentropic-geo"
 RAW_USER="$(mktemp)"; RAW_CRED="$(mktemp)"
-OUT_ENV="/home/antoinefa/.cache-tmp/claude-1000/geo-pv-audit/geo-documents-ro.env"
+OUT_ENV="${OUT_ENV:?set OUT_ENV to the target env file path (outside the repo, written chmod 600)}"
 trap 'rm -f "$RAW_USER" "$RAW_CRED"' EXIT
 mkdir -p "$(dirname "$OUT_ENV")"
 
