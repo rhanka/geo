@@ -32,7 +32,11 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ACQ = resolve(HERE, ".."); // acquisition/
 const REPO = resolve(ACQ, ".."); // geo/
 const RUNNER = join(HERE, "zonage-norms-run.ts");
-const TSX = join(ACQ, "node_modules", ".bin", "tsx");
+// Spawn node itself and load tsx as an import hook. The Kubernetes images run on
+// the hardened base (no shell, no /usr/bin/env), where `node_modules/.bin/tsx` —
+// a `#!/usr/bin/env node` shim — cannot be executed at all.
+const NODE = process.execPath;
+const TSX_IMPORT = ["--import", "tsx"];
 
 const MUNIS_JSON =
   process.argv[2] ??
@@ -155,7 +159,7 @@ async function main(): Promise<void> {
     // reconcile afterwards with zonage-norms-manifest-merge.ts (parquet = truth).
     if (process.env["NORMS_NO_MANIFEST"]) args.push("--no-manifest");
 
-    const res = spawnSync(TSX, args, {
+    const res = spawnSync(NODE, [...TSX_IMPORT, ...args], {
       cwd: ACQ,
       env: childEnv,
       stdio: "inherit",
