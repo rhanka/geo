@@ -76,7 +76,9 @@ spec:
               # digest = build main-f39cd4b2 (CD préprod 2026-09-14, GHCR), épinglé (immunisé roll CD). k8s re-pinne sur le
               # digest geo-api PROD mesuré s'il diffère (même famille d'image : @aws-sdk/client-s3 en prod deps).
               image: "ghcr.io/rhanka/geo-api@sha256:c2f03fd55ffed513f0112b3877cafde4fb383f758e8d5171feb2a2fcbef69373"
-              command: ["node","-e"]
+              # /usr/bin/node = the hardened geo-api layout (base/node: no shell, node
+              # at /usr/bin/node). Re-pin the digest above in the same move (conductor).
+              command: ["/usr/bin/node","-e"]
               args:
                 - |
                   const fs=require('fs');

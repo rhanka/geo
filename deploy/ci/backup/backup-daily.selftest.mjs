@@ -1088,7 +1088,7 @@ const secretRefs = (text) => [...text.matchAll(/secretKeyRef: \{ name: ([a-z0-9-
   const bk = block(cj, 'backup'); const pu = block(cj, 'purge'); const du = block(cj, 'dump');
   ok('pod order: initContainers dump → backup, then container purge', cj.indexOf('- name: dump') < cj.indexOf('- name: backup') &&
     cj.indexOf('- name: backup') < cj.indexOf('          containers:') && cj.indexOf('          containers:') < cj.indexOf('- name: purge') &&
-    /command: \["node", "\/opt\/backup\/backup-daily\.cjs", "backup"\]/.test(bk) && /command: \["node", "\/opt\/backup\/backup-daily\.cjs", "purge"\]/.test(pu));
+    /command: \["\/usr\/bin\/node", "\/opt\/backup\/backup-daily\.cjs", "backup"\]/.test(bk) && /command: \["\/usr\/bin\/node", "\/opt\/backup\/backup-daily\.cjs", "purge"\]/.test(pu));
   ok('same geo-api digest as the bascule dump CronJob for backup, purge and freshness (no new image)',
     [bk, pu, fcj].every((t) => t.includes(`image: "${pinned}"`)) && bk.includes(`name: BACKUP_IMAGE, value: "${pinned}"`));
   ok('dump image = postgis/postgis:16-3.4 (= the postgis StatefulSet)', /image: postgis\/postgis:16-3\.4\n/.test(du) &&
@@ -1184,7 +1184,7 @@ const secretRefs = (text) => [...text.matchAll(/secretKeyRef: \{ name: ([a-z0-9-
   ok('script: every S3 call goes through s3send (no bare .send( outside it)', (active(script).match(/\.send\(/g) || []).length === 1 &&
     script.includes('ctx.s3.send(cmd, { abortSignal: ac.signal })'));
   ok('freshness CronJob: name/ns/schedule after the backup window, no retry', /name: geo-backup-freshness\n/.test(fcj) && /namespace: geo\n/.test(fcj) &&
-    /schedule: "47 7 \* \* \*"/.test(fcj) && /backoffLimit: 0/.test(fcj) && /command: \["node", "\/opt\/backup\/backup-daily\.cjs", "freshness"\]/.test(fcj));
+    /schedule: "47 7 \* \* \*"/.test(fcj) && /backoffLimit: 0/.test(fcj) && /command: \["\/usr\/bin\/node", "\/opt\/backup\/backup-daily\.cjs", "freshness"\]/.test(fcj));
   eq('freshness reads only the reader identity; N = 3 days, max age 1 day', [secretRefs(fcj).sort(), fcfg.maxPartialDays, fcfg.maxAgeDays],
     [READER_KEYS.map((k) => `geo-backup-reader/${k}`), 3, 1]);
   ok('freshness pod needs no postgis access (no role=pra-backup)', !/role: pra-backup/.test(fcj));
