@@ -158,7 +158,8 @@ spec:
     spec:
       restartPolicy: Never
       securityContext:
-        fsGroup: 1000
+        # 65532 = the hardened capture image's user/group (/scratch must be writable).
+        fsGroup: 65532
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault

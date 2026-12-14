@@ -207,10 +207,10 @@ spec:
     spec:
       restartPolicy: Never
       securityContext:
-        # The capture image declares USER 1000:1000. EmptyDir is
-        # mounted at /scratch for its redacted temporary log, so grant that
-        # group ownership before the non-root entrypoint starts.
-        fsGroup: 1000
+        # The capture image runs as the hardened base's nonroot 65532:65532.
+        # EmptyDir is mounted at /scratch for its redacted temporary log, so
+        # grant that group ownership before the entrypoint starts.
+        fsGroup: 65532
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
