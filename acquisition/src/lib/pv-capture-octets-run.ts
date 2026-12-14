@@ -159,7 +159,7 @@ function report(runPrefix: string, manifests: number, lines: readonly Classified
 export async function runPvCaptureOctetsClassification(argv: readonly string[]): Promise<void> {
   const runPrefix = value(argv, "run-prefix");
   const output = value(argv, "out");
-  // Le RUN_ID est fabrique par deploy/capture-job/run-capture-job.sh comme
+  // Le RUN_ID est fabrique par deploy/capture-job/run-capture-job.cjs comme
   // `${LANE}-${RUN_STAMP}-${SHARD}-${POD_ATTEMPT}` avec RUN_STAMP=%Y%m%dT%H%M%SZ:
   // le `T` et le `Z` sont MAJUSCULES par construction. Ce garde en minuscules
   // seules rejetait donc tout run reellement produit par le cluster, et la

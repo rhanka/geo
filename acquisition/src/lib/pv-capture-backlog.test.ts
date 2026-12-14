@@ -231,7 +231,7 @@ describe("PV capture backlog", () => {
     expect(yaml).toContain("resources: [\"leases\"]");
     expect(yaml).toContain("resources: [\"resourcequotas\"]");
     expect(yaml).toContain("resources: [\"cronjobs\"]");
-    expect(yaml).toContain("command: [\"tsx\", \"src/pv-capture-backlog-run.ts\"]");
+    expect(yaml).toContain("command: [\"/usr/bin/node\", \"--import\", \"tsx\", \"src/pv-capture-backlog-run.ts\"]");
     expect(yaml).toContain("memory: 16Mi");
   });
 });
