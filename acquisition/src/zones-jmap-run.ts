@@ -52,7 +52,9 @@ import { openCaptureRun } from "./lib/capture-s3.js";
 import { s3Client, exists, copyObject, deleteObject } from "./lib/s3.js";
 import { attachGeometryProof, proofFromFetched, putServedZoneGeojson } from "./lib/zonage-proof.js";
 import { validateExplicitZoneField } from "./zones-obscura-run.js";
-import { positionsOf, haversineKm } from "./zones-wfs-run.js";
+// Signature code-zone partagée (`CODE_PATTERN_RE` de la lib, pas une copie locale) ;
+// utilisée seulement par le mode diagnostic --dump.
+import { CODE_PATTERN_RE, positionsOf, haversineKm } from "./lib/zone-geometry-stats.js";
 
 // ── Constantes ────────────────────────────────────────────────────────────────
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -76,9 +78,6 @@ const ZONAGE_LAYER_EXCLUDE_RE = /affectat|grande|\bverte?\b|inonda|humide|urbani
 const ZONE_FIELD_EXCLUDE_RE = /affectat|^cl_|classe|dominante|^secteur$|^description$|reglement|règlement|adopte|adopté|certificat|^note|created|edited|vigueur|shape|objectid|^jmap_?id$|superfic|^area$|code_?mun|nom_?mun|mamh|^desc_?objet$|^adresse|^mat\d|^lots?$/i;
 // Signature d'un vrai nom de champ code-zone (préférence de départage ; les VALEURS font foi).
 const ZONE_FIELD_PREFER_RE = /^zonage$|^zone_?code$|^zone$|^num_?zone$|^no_?zone$|^code_?zone$|^codezonage$|^no_?zonage$|^zonage_?id$|^zone_?no$|^zone_?num$|^nom_?objet$/i;
-// Copie locale de la signature code-zone (CODE_PATTERN_RE de zones-wfs-run, non exporté)
-// — utilisée seulement par le mode diagnostic --dump.
-const LOCAL_CODE_RE = /^[A-Za-z]{1,5}[-_. ]?\d|^\d{1,4}[-_. ][A-Za-z]|^[A-Za-z]{1,5}[-_. ][IVXLCDM]{1,6}$|^\d{2,5}[A-Za-z]{1,3}$/;
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface MuniEntry { slug: string; name: string; mrc: string | null; lat: number; lon: number }
@@ -306,7 +305,7 @@ async function processSlug(args: Args, muni: MuniEntry | undefined, s3: S3Client
       const distinct = [...new Set(nonEmpty)];
       const maxLen = distinct.reduce((m, v) => Math.max(m, v.length), 0);
       const longest = [...distinct].sort((x, y) => y.length - x.length).slice(0, 10);
-      const codeLike = distinct.filter((v) => LOCAL_CODE_RE.test(v)).length;
+      const codeLike = distinct.filter((v) => CODE_PATTERN_RE.test(v)).length;
       console.error(`  [${a.name}] nonEmpty=${nonEmpty.length}/${raw.length} distinct=${distinct.length} maxLen=${maxLen} codeLike=${distinct.length ? ((codeLike / distinct.length) * 100).toFixed(0) : 0}%`);
       console.error(`     longest10: ${JSON.stringify(longest)}`);
       console.error(`     sample8:   ${JSON.stringify(distinct.slice(0, 8))}`);

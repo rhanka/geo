@@ -47,7 +47,7 @@ type DirectoryEntry = { slug: string; name: string; mamhCode: string; website: s
 type Municipality = { slug: string; mrc: string | null };
 type Target = { kind: "fournisseur" | "site-municipal" | "lien-sig"; slug: string | null; url: string; parent_url: string | null };
 type ByteClass = "html" | "json-geometry" | "json-non-geometry" | "text" | "binary" | "no-bytes";
-type Platform = "arcgis" | "***REMOVED***" | "jmap" | "igo" | "gonet" | "wordpress" | "none";
+type Platform = "arcgis" | "jmap" | "igo" | "gonet" | "wordpress" | "none";
 
 interface Probe {
   target: Target;
@@ -106,7 +106,6 @@ function byteClass(bytes: Uint8Array | null): ByteClass {
 function platforms(text: string): Platform[] {
   const out: Platform[] = [];
   if (/arcgis|mapserver|featureserver|esri/i.test(text)) out.push("arcgis");
-  if (/***REMOVED***/i.test(text)) out.push("***REMOVED***");
   if (/\bjmap\b|kheops/i.test(text)) out.push("jmap");
   if (/\bigo\b|igo2/i.test(text)) out.push("igo");
   if (/goazimut|gonet|pg solutions/i.test(text)) out.push("gonet");
@@ -115,7 +114,7 @@ function platforms(text: string): Platform[] {
 }
 
 function evidence(text: string): string[] {
-  const terms = /goazimut|gonet|pg solutions|***REMOVED***|arcgis|mapserver|featureserver|jmap|kheops|\bigo\b|wordpress|wp-content/gi;
+  const terms = /goazimut|gonet|pg solutions|arcgis|mapserver|featureserver|jmap|kheops|\bigo\b|wordpress|wp-content/gi;
   const found = new Set<string>();
   for (const match of text.matchAll(terms)) {
     const start = Math.max(0, (match.index ?? 0) - 80);
@@ -137,8 +136,8 @@ function links(body: string, base: string): { url: string; text: string; score: 
     const text = match[2]!.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
     const searchable = `${text} ${url.href}`;
     let score = 0;
-    if (/carto|carte|sig|g[ée]omati|zonage|urbanisme|donn[ée]es|map|arcgis|jmap|igo|***REMOVED***/i.test(searchable)) score += 10;
-    if (/arcgis|jmap|igo|***REMOVED***|carto|map/i.test(url.hostname + url.pathname)) score += 5;
+    if (/carto|carte|sig|g[ée]omati|zonage|urbanisme|donn[ée]es|map|arcgis|jmap|igo/i.test(searchable)) score += 10;
+    if (/arcgis|jmap|igo|carto|map/i.test(url.hostname + url.pathname)) score += 5;
     if (/\.pdf(?:$|\?)/i.test(url.href)) score -= 8;
     if (score <= 0) continue;
     const current = out.get(url.href);
@@ -181,7 +180,7 @@ function currentPortal(probes: readonly Probe[]): Probe | undefined {
   return probes.find((probe) => {
     if (probe.http_status !== 200 || probe.byte_class === "no-bytes") return false;
     if (/\/GOnet6\//i.test(probe.response_url ?? "")) return true;
-    return probe.platforms.some((p) => p === "arcgis" || p === "***REMOVED***" || p === "jmap" || p === "igo");
+    return probe.platforms.some((p) => p === "arcgis" || p === "jmap" || p === "igo");
   });
 }
 
