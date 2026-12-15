@@ -14,7 +14,7 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # Stage 1 — build (base/node-dev: node 26 + npm + bash).
 # ─────────────────────────────────────────────────────────────────────────────
-FROM ghcr.io/rhanka/base/node-dev:26@sha256:c5040cd55a12d3a71cda6e9cdab192daf9df12f084959d41b5cde687e2fc5b51 AS build
+FROM ghcr.io/rhanka/base/node-dev:26@sha256:11975b72663ddc26496810c2619c41b4cdd398ec5bade50847f222264242f2dd AS build
 
 WORKDIR /geo
 
@@ -56,7 +56,7 @@ RUN cd acquisition && node --import tsx -e 'import("./src/captured-normes-extrac
 # ─────────────────────────────────────────────────────────────────────────────
 # Stage 2 — runtime: hardened node + poppler. No RUN (no shell).
 # ─────────────────────────────────────────────────────────────────────────────
-FROM ghcr.io/rhanka/base/node-poppler:26@sha256:5712027d54199d8d788d250fda1179addb9b514e0f250c74b980de5a13690866
+FROM ghcr.io/rhanka/base/node-poppler:26@sha256:507eae4aee395b3856065e3a1ace9f0e60833713b44a3b472a33cc5f453b7630
 
 WORKDIR /geo
 ENV NODE_PATH="/geo/acquisition/node_modules"

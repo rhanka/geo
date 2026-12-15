@@ -41,7 +41,7 @@
 # Stage 1 — build (base/node-dev: node 26 + npm + bash, build stages only).
 # Install the full workspace and compile every package to dist.
 # ─────────────────────────────────────────────────────────────────────────────
-FROM ghcr.io/rhanka/base/node-dev:26@sha256:c5040cd55a12d3a71cda6e9cdab192daf9df12f084959d41b5cde687e2fc5b51 AS build
+FROM ghcr.io/rhanka/base/node-dev:26@sha256:11975b72663ddc26496810c2619c41b4cdd398ec5bade50847f222264242f2dd AS build
 WORKDIR /app
 
 # Copy the whole monorepo (the .dockerignore prunes node_modules, caches, raw
@@ -65,7 +65,7 @@ RUN npm prune --omit=dev
 # is set with COPY --chown and the data-dir bridge runs at container start
 # (deploy/docker-entrypoint.cjs), never at build time.
 # ─────────────────────────────────────────────────────────────────────────────
-FROM ghcr.io/rhanka/base/node:26@sha256:f1c4092f4e76e2aabea0e664a63e2f87be4939e8ac9d68e40d420adda87ccaf0 AS runtime
+FROM ghcr.io/rhanka/base/node:26@sha256:5b1f222ce36091f57c82023e7c0b45ecdd24f28c72d40879e4f61c2f169ef5f5 AS runtime
 WORKDIR /app
 
 ENV NODE_ENV=production \
