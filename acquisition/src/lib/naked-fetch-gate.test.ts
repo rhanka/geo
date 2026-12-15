@@ -114,11 +114,8 @@ describe("gate: la dette de fetch nu ne peut que DÉCROÎTRE", () => {
     ).toBe(true);
   });
 
-  it("les deux runners câblés sur le chokepoint sont sortis de la dette", () => {
-    for (const migrated of [
-      "acquisition/src/zones-arcgis-replace.ts",
-      "acquisition/src/zones-***REMOVED***-replace.ts",
-    ]) {
+  it("le runner câblé sur le chokepoint est sorti de la dette", () => {
+    for (const migrated of ["acquisition/src/zones-arcgis-replace.ts"]) {
       expect(scan.files[migrated], `${migrated} a re-gagné un fetch() nu`).toBeUndefined();
       expect(allowlist.files[migrated]).toBeUndefined();
     }

@@ -56,7 +56,7 @@ import { attachGeometryProof, proofFromFetched, putServedZoneGeojson } from "./l
 // dépôt obscura --service et opendata : rejette affectation/numérique-nu/séquentiel.
 import { validateExplicitZoneField } from "./zones-obscura-run.js";
 // Helpers géo partagés (WGS84).
-import { positionsOf, haversineKm } from "./zones-wfs-run.js";
+import { positionsOf, haversineKm } from "./lib/zone-geometry-stats.js";
 
 // ── Constantes ────────────────────────────────────────────────────────────────
 const HERE = dirname(fileURLToPath(import.meta.url));
