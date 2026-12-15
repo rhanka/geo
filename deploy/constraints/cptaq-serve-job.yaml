@@ -37,6 +37,15 @@ spec:
         # MEME image #311 (digest IDENTIQUE), mirroree SCW->GHCR (sortie Scaleway) — le package
         # GHCR geo-api est public (pull anonyme).
         image: ghcr.io/rhanka/geo-api@sha256:8e572cb5e16a04509738b71a2019d141958cd20ed2c704a7bb0bf3ff5e0bc827
+        # TODO(geo-fetch): this runner is the only remaining reason geo-api carries
+        # gdal-bin. Its target image is ghcr.io/rhanka/geo-fetch@sha256:<digest> (the
+        # hardened base/geo-gdal: no shell, nonroot 65532, WORKDIR /app, node on PATH at
+        # /usr/bin/node, ogr2ogr/ogrinfo on PATH) — NOT switched yet: that digest is not
+        # published, and this file pins probe-verified digests only. The argv below
+        # already stays valid there (same /app/packages/geo/dist layout, `node` resolves
+        # through PATH, `-ro -so` text output needs no GDAL option geo-gdal lacks); the
+        # move still owes a DRY-SERVE on the new digest because the base ships GDAL
+        # 3.13.3, not the 3.6.2 of the digest above, and the parses are text-based.
         # Prod image prunes tsx → run compiled dist. WORKDIR=/app (probe-verified self-exec + Usage guard).
         command: ["node","packages/geo/dist/constraints/cptaq-runner.js"]
         args:

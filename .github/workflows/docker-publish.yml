@@ -81,8 +81,8 @@ jobs:
           - image: geo-acquisition
             dockerfile: deploy/acquisition-job/Dockerfile
             context: .
-          # gdal job image (bookworm-slim + gdal-bin until base/geo-gdal ships):
-          # `geo fetch` needs ogr2ogr/ogrinfo, geo-api no longer carries them.
+          # gdal job image (hardened base/geo-gdal: node 26 + ogr2ogr/ogrinfo, no
+          # shell): `geo fetch` needs GDAL, geo-api no longer carries it.
           - image: geo-fetch
             dockerfile: Dockerfile.gdal
             context: .
