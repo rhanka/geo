@@ -14,7 +14,7 @@ import { putBytesIfAbsentOrEqual, s3Client } from "./lib/s3.js";
 // geo-capture sorti de Scaleway → GHCR (rebuild frais, build@12080309 2026-09-13).
 // Pinné par digest : assertPinnedImage exige ghcr.io/rhanka/geo-capture@sha256:… (package public).
 const DEFAULT_IMAGE =
-  "ghcr.io/rhanka/geo-capture@sha256:8ea20a8f1709d6251f7758c3697a79532bc36cb75a567fbbff11dd87d0baac53";
+  "ghcr.io/rhanka/geo-capture@sha256:05389c0eabb0a63d393f2cfa1272393f74571e7af7f4437a2e18e8844623a3e0";
 
 function value(argv: readonly string[], name: string): string | undefined {
   const index = argv.indexOf(`--${name}`);

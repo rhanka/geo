@@ -13,9 +13,9 @@
 # datasets with the same flags, in sequence, and stops at the first failure — the
 # shell's `set -eu`.
 #
-# Pin the published digest here once the first geo-fetch build is on GHCR
-# (`docker buildx imagetools inspect ghcr.io/rhanka/geo-fetch:<tag>`); the tag
-# below is the pre-hardening one and must be re-pinned before this Job is run.
+# Pinned by digest: the geo-fetch image published by Docker Publish for v0.6.6
+# (commit 03ed999). Re-pin from `docker buildx imagetools inspect
+# ghcr.io/rhanka/geo-fetch:<tag>` when the image is rebuilt.
 #
 #   kubectl -n geo apply -f deploy/k8s/job-fetch.yaml
 #   kubectl -n geo wait --for=condition=complete job/geo-fetch --timeout=20m
@@ -49,7 +49,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: geo-fetch
-          image: ghcr.io/rhanka/geo-fetch:0.1.4
+          image: ghcr.io/rhanka/geo-fetch@sha256:0ce3b62e7b99362c86441955c77819efc35625c1e2c8e6e4778f1f1153a6145e
           imagePullPolicy: IfNotPresent
           workingDir: /scratch
           # S3 connection (S3_ENDPOINT/S3_REGION/S3_ACCESS_KEY/S3_SECRET_KEY/S3_BUCKET).
@@ -125,7 +125,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: geo-fetch
-              image: ghcr.io/rhanka/geo-fetch:0.1.4
+              image: ghcr.io/rhanka/geo-fetch@sha256:0ce3b62e7b99362c86441955c77819efc35625c1e2c8e6e4778f1f1153a6145e
               imagePullPolicy: IfNotPresent
               workingDir: /scratch
               envFrom:
