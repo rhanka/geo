@@ -20,7 +20,7 @@ interface Args {
   dryRun: boolean;
 }
 
-export const DEFAULT_IMAGE = "ghcr.io/rhanka/normes-job@sha256:057bb84cf94e9efb52d09e81fc4560696ce54410d0be3cdeec54a33e861d9a0b";
+export const DEFAULT_IMAGE = "ghcr.io/rhanka/normes-job@sha256:3e08edc38ee2038eb9d455dca50e4fbeb559ebc7d32f2f4c042f6e04ec2500db";
 
 function option(argv: string[], name: string): string | undefined {
   const index = argv.indexOf(`--${name}`);
