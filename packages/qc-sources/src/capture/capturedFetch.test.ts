@@ -609,7 +609,7 @@ describe("rédaction et preuve v2", () => {
   });
 
   it("redactUrlForManifest laisse intacte une URL sans secret", () => {
-    const u = "https://geoserver.***REMOVED***.com/geoserver/ows?service=WFS&typeName=evb%3Ax";
+    const u = "https://geoserver.example.org/geoserver/ows?service=WFS&typeName=evb%3Ax";
     expect(redactUrlForManifest(u)).toEqual({ url: u, redacted: false });
   });
 
@@ -630,7 +630,7 @@ describe("rédaction et preuve v2", () => {
   it("une ligne réussie fournit MÉCANIQUEMENT url + retrieved_at + sha256", async () => {
     const store = fakeStore();
     const run = newRun(store);
-    const url = "https://geoserver.***REMOVED***.com/geoserver/ows?service=WFS&typeName=evb:pzon";
+    const url = "https://geoserver.example.org/geoserver/ows?service=WFS&typeName=evb:pzon";
     const res = await capturedFetch(url, undefined, {
       run,
       source: "zones-wfs",

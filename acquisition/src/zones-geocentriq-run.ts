@@ -60,7 +60,7 @@ import { attachGeometryProof, proofFromFetched, putServedZoneGeojson } from "./l
 // dépôt obscura --service, opendata, sigale et wfs.
 import { validateExplicitZoneField } from "./zones-obscura-run.js";
 // Helpers géo + stats code-zone partagés (WGS84).
-import { positionsOf, haversineKm, zoneCodeStats } from "./zones-wfs-run.js";
+import { positionsOf, haversineKm, zoneCodeStats } from "./lib/zone-geometry-stats.js";
 
 // ── Constantes ────────────────────────────────────────────────────────────────
 const HERE = dirname(fileURLToPath(import.meta.url));
