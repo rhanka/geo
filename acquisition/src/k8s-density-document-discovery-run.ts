@@ -129,7 +129,10 @@ spec:
         - name: discovery
           image: ${args.image}
           imagePullPolicy: IfNotPresent
+          # No shell in the hardened capture image: node imports tsx itself.
           command:
+            - node
+            - --import
             - tsx
             - src/density-document-discovery-run.ts
           env:

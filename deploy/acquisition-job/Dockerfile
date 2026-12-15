@@ -1,50 +1,64 @@
 # acquisition-job — k8s Job that runs ONE shard of the QC mass-acquisition.
-# REMOTE & DURABLE (survives the laptop being off). Adapted from
-# deploy/normes-job/Dockerfile; the orchestrator fans this image out across N
-# shards as parallel/serialised k8s Jobs (acquisition/src/k8s-shard-run.ts).
+# REMOTE & DURABLE (survives the laptop being off). The orchestrator fans this
+# image out across N shards as parallel/serialised k8s Jobs
+# (acquisition/src/k8s-shard-run.ts).
 #
+# Hardened base (ghcr.io/rhanka/base/node-poppler: apko/Wolfi, node 26 +
+# poppler-utils, no shell, no package manager, nonroot 65532), pinned by digest.
 # poppler-utils (pdftotext / pdfinfo / pdftoppm) is REQUIRED by the parsers and
-# the Mistral-vision page renderer — BAKED in (the pod has no apt egress).
-# Build with `docker build --network=host` (buildkit DNS is flaky).
+# the Mistral-vision page renderer — it ships in the base, not from apt (the pod
+# has no apt egress and the base has no package manager).
 #
-# Install from the acquisition lockfile, as in the capture image. Sibling source
-# packages resolve ESM dependencies through /geo/node_modules.
-FROM node:22-bookworm-slim
+# No gdal here: this shard only discovers grilles and extracts norms from PDFs.
+# Bulk vector ingestion is the geo-fetch image (Dockerfile.gdal).
+#
+# There is no shell, so run-acquisition-job.sh is now run-acquisition-job.cjs.
 
-# poppler-utils + ca-certificates (TLS to S3 + api.mistral.ai + municipal sites).
-RUN echo 'APT::Sandbox::User "root";' > /etc/apt/apt.conf.d/00no-sandbox \
- && for i in 1 2 3; do apt-get update && apt-get install -y --no-install-recommends \
-      poppler-utils ca-certificates && break || { echo "apt retry $i"; sleep 8; }; done \
- && command -v pdftotext && command -v pdfinfo && command -v pdftoppm \
- && rm -rf /var/lib/apt/lists/*
+# ─────────────────────────────────────────────────────────────────────────────
+# Stage 1 — build (base/node-dev: node 26 + npm + bash).
+# ─────────────────────────────────────────────────────────────────────────────
+FROM ghcr.io/rhanka/base/node-dev:26@sha256:11975b72663ddc26496810c2619c41b4cdd398ec5bade50847f222264242f2dd AS build
 
 WORKDIR /geo
+
+# The dev base runs as nonroot 65532; /geo is created by WORKDIR as root. The
+# entrypoint creates /geo/work/zonage-norms at run time, so that branch must be
+# writable by 65532.
+USER root
+RUN mkdir -p /geo/work && chown 65532:65532 /geo /geo/work
+USER 65532
 
 # packages/qc-sources is source-only (TS run via tsx, no build) — its sole
 # runtime dep (zod) is hoisted into acquisition/node_modules at `npm ci` time.
 # It provides ALL_PV_CITIES (the canonical muni list the orchestrator shards).
-COPY packages/qc-sources/ ./packages/qc-sources/
-COPY packages/geo/ ./packages/geo/
+COPY --chown=65532:65532 packages/qc-sources/ ./packages/qc-sources/
+COPY --chown=65532:65532 packages/geo/ ./packages/geo/
 
 # Install acquisition deps (tsx, @aws-sdk/client-s3, @dsnp/parquetjs, zod, …)
 # from its committed lockfile, then copy its sources.
-COPY acquisition/package.json acquisition/package-lock.json ./acquisition/
+COPY --chown=65532:65532 acquisition/package.json acquisition/package-lock.json ./acquisition/
 RUN cd acquisition && npm ci \
  && ln -s /geo/acquisition/node_modules /geo/node_modules
-COPY acquisition/src/ ./acquisition/src/
-COPY acquisition/tsconfig.json ./acquisition/
-COPY acquisition/config/s3-target.json ./acquisition/config/s3-target.json
-COPY acquisition/config/k8s-target.json ./acquisition/config/k8s-target.json
+COPY --chown=65532:65532 acquisition/src/ ./acquisition/src/
+COPY --chown=65532:65532 acquisition/tsconfig.json ./acquisition/
+COPY --chown=65532:65532 acquisition/config/s3-target.json ./acquisition/config/s3-target.json
+COPY --chown=65532:65532 acquisition/config/k8s-target.json ./acquisition/config/k8s-target.json
 
 # Resolve the real extraction dependencies without fetching or depositing data.
-RUN cd acquisition && ./node_modules/.bin/tsx -e 'import { depositZonageNorms } from "./src/lib/zonage-norms.ts"; if (typeof depositZonageNorms !== "function") process.exit(1)'
+# `node --import tsx` (not the .bin/tsx shim): the runtime has no /usr/bin/env.
+RUN cd acquisition && node --import tsx -e 'import("./src/lib/zonage-norms.ts").then((m) => { if (typeof m.depositZonageNorms !== "function") process.exit(1); console.log("extraction deps resolve"); }, (e) => { console.error(e); process.exit(1); })'
 
-# Entrypoint: discover|extract|all over a SLUGS shard, deposit norms to S3.
-COPY deploy/acquisition-job/run-acquisition-job.sh /usr/local/bin/run-acquisition-job.sh
-RUN chmod +x /usr/local/bin/run-acquisition-job.sh
+# ─────────────────────────────────────────────────────────────────────────────
+# Stage 2 — runtime: hardened node + poppler. No RUN (no shell).
+# ─────────────────────────────────────────────────────────────────────────────
+FROM ghcr.io/rhanka/base/node-poppler:26@sha256:507eae4aee395b3856065e3a1ace9f0e60833713b44a3b472a33cc5f453b7630
 
-# Resolve `tsx` and node_modules from acquisition/ regardless of cwd.
-ENV PATH="/geo/acquisition/node_modules/.bin:${PATH}"
+WORKDIR /geo
 ENV NODE_PATH="/geo/acquisition/node_modules"
+
+COPY --chown=65532:65532 --from=build /geo /geo
+COPY --chown=65532:65532 deploy/acquisition-job/run-acquisition-job.cjs /geo/run-acquisition-job.cjs
+
+USER 65532:65532
 WORKDIR /geo/acquisition
-ENTRYPOINT ["/usr/local/bin/run-acquisition-job.sh"]
+ENTRYPOINT ["/usr/bin/node", "/geo/run-acquisition-job.cjs"]
