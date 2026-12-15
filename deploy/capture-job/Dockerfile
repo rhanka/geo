@@ -14,7 +14,7 @@
 # Stage 1 — build (base/node-dev: node 26 + npm + bash). Installs the committed
 # acquisition lockfile; nothing else is needed at runtime.
 # ─────────────────────────────────────────────────────────────────────────────
-FROM ghcr.io/rhanka/base/node-dev:26@sha256:c5040cd55a12d3a71cda6e9cdab192daf9df12f084959d41b5cde687e2fc5b51 AS build
+FROM ghcr.io/rhanka/base/node-dev:26@sha256:11975b72663ddc26496810c2619c41b4cdd398ec5bade50847f222264242f2dd AS build
 
 WORKDIR /geo
 
@@ -60,7 +60,7 @@ RUN cd acquisition && node --import tsx -e 'import("./src/capture-worklist-run.t
 # COPY --chown, the entrypoint writes only to the fsGroup-owned /scratch EmptyDir
 # supplied by Kubernetes, and repository files stay read-only.
 # ─────────────────────────────────────────────────────────────────────────────
-FROM ghcr.io/rhanka/base/node:26@sha256:f1c4092f4e76e2aabea0e664a63e2f87be4939e8ac9d68e40d420adda87ccaf0
+FROM ghcr.io/rhanka/base/node:26@sha256:5b1f222ce36091f57c82023e7c0b45ecdd24f28c72d40879e4f61c2f169ef5f5
 
 WORKDIR /geo
 ENV NODE_PATH="/geo/acquisition/node_modules"
