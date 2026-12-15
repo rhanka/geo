@@ -74,7 +74,9 @@ import { websiteForSlug } from "../../packages/geo-sources-americas/ca-qc/munici
 // déjà éprouvé côté WFS : signature code (CODE_PATTERN_RE), ratio non-null, rejet
 // séquentiel/OBJECTID/champ technique. Sert de GATE quand un --zone-field explicite
 // bypasse l'auto-picker (l'opérateur choisit le champ ; les VALEURS sont validées).
-import { zoneCodeStats, type ZoneCodeStats } from "./zones-wfs-run.js";
+// Les helpers géo (positions d'une géométrie, haversine) viennent de la même lib :
+// une seule implémentation pour tous les runners de zones.
+import { haversineKm, positionsOf, zoneCodeStats, type ZoneCodeStats } from "./lib/zone-geometry-stats.js";
 
 // ── Constantes ────────────────────────────────────────────────────────────────
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -266,20 +268,6 @@ function toSlug(s: string): string {
 }
 function stripAdminPrefix(s: string): string {
   return s.replace(/^(municipalit[ée]\s+(du\s+canton\s+de\s+|du\s+|de\s+|des\s+|d')?|ville\s+de\s+|ville\s+|paroisse\s+(de\s+)?|canton\s+(de\s+)?|sd\s+de\s+|vl\s+de\s+)/i, "").trim();
-}
-/** Recursively yield every [lon,lat] position of a GeoJSON coordinate tree. */
-function* positionsOf(coords: unknown): Generator<[number, number]> {
-  if (!Array.isArray(coords)) return;
-  if (coords.length >= 2 && typeof coords[0] === "number" && typeof coords[1] === "number") {
-    yield [coords[0] as number, coords[1] as number];
-    return;
-  }
-  for (const c of coords) yield* positionsOf(c);
-}
-function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R = 6371, dLat = ((lat2 - lat1) * Math.PI) / 180, dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a = Math.sin(dLat / 2) ** 2 + Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
 interface FeatureBbox {
