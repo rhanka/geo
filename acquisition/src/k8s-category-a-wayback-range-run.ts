@@ -78,7 +78,8 @@ spec:
         - name: range
           image: ${image}
           imagePullPolicy: IfNotPresent
-          command: ["tsx", "src/category-a-wayback-range-run.ts"]
+          # No shell in the hardened capture image: node imports tsx itself.
+          command: ["node", "--import", "tsx", "src/category-a-wayback-range-run.ts"]
           env:
             - name: WORKLIST
               value: "${key}"

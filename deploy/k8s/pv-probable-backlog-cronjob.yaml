@@ -107,7 +107,8 @@ spec:
               # avait raison, l'image etait incomplete. Corrige dans le Dockerfile.
               image: ghcr.io/rhanka/geo-capture@sha256:8ea20a8f1709d6251f7758c3697a79532bc36cb75a567fbbff11dd87d0baac53
               imagePullPolicy: IfNotPresent
-              command: ["tsx", "src/pv-capture-backlog-run.ts"]
+              # `node --import tsx` (pas le shim tsx) : marche sur l'image actuelle ET sur la base durcie sans shell.
+              command: ["node", "--import", "tsx", "src/pv-capture-backlog-run.ts"]
               env:
                 - name: PV_CAPTURE_BACKLOG_ID
                   value: "pv-probable-20260728-b32de19169bc"

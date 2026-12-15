@@ -1,0 +1,118 @@
+# syntax=docker/dockerfile:1
+#
+# @sentropic/geo — geo-fetch: the bulk-vector ingestion image (GDAL jobs).
+#
+# Split out of the geo-api image when geo-api moved to the hardened base/node.
+# The API server never calls GDAL, but `geo fetch ca-qc/sda …` (ogr2ogr/ogrinfo
+# through packages/geo/src/acquire/gdal.ts) and the CPTAQ constraint runner do.
+#
+# Runtime is the owner's hardened apko/Wolfi `base/geo-gdal` (cosign-signed, no
+# shell, no Python, no package manager, nonroot 65532, workdir /app, entrypoint
+# /usr/bin/node, PATH=/usr/sbin:/sbin:/usr/bin:/bin): node 26 plus the reduced
+# GDAL tools — ogr2ogr, ogrinfo, gdalinfo, gdal_translate, gdalsrsinfo, libgdal
+# and proj, nothing else. Pinned by digest; the tag is for humans. Digests:
+# https://github.com/rhanka/base-images rollout.json. Do not pin by tag.
+#
+# What gdal.ts asks of GDAL, and where it comes from:
+#   ogrinfo -ro -so <dataset>       layer discovery + the source CRS, parsed from
+#                                   TEXT output (never `-json`: GDAL 3.6 has none)
+#   ogr2ogr -f GeoJSON -t_srs EPSG:4326 <out> /vsizip/<archive> <layer>
+#                                   with `-lco RFC7946=YES`, `-lco
+#                                   COORDINATE_PRECISION` and `-simplify`
+# The drivers behind those calls are compiled into the shipped libgdal, and the
+# `-t_srs` EPSG lookups read the proj database; neither needs an extra package.
+#
+# NOT carried by this image: `.7z` archives. gdal.ts extracts them with the `7z`
+# CLI (GDAL has no /vsi7z/) and the hardened bases ship no p7zip, so `geo fetch`
+# on a `.7z` source fails with its explicit "7z required" error. The only such
+# source is the IGN ADMIN EXPRESS FR delivery, which is produced outside this
+# image (packages/geo-sources-europe/scripts/fr/produce.ts).
+#
+# There is no shell: every command is an argv array of absolute binaries, the
+# `geo` CLI is called as `node packages/geo/dist/cli/cli.js …` (its
+# `#!/usr/bin/env node` shebang cannot run — the base has no /usr/bin/env), and
+# nothing is chmod +x'd: the runtime stage below has no RUN.
+#
+# Build context = the monorepo root.
+#
+#   docker build -f Dockerfile.gdal -t ghcr.io/rhanka/geo-fetch:latest .
+#
+# Run one dataset (the Job/CronJob use deploy/fetch-job/run-fetch-job.cjs):
+#   docker run -v "$PWD/data:/data" ghcr.io/rhanka/geo-fetch:latest \
+#     /usr/bin/node packages/geo/dist/cli/cli.js fetch ca-qc/sda qc-municipalites \
+#     --out /data/normalized
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Stage 1 — build (base/node-dev: node 26 + npm + bash, build stages only).
+# Install the full workspace and compile every package to dist.
+# ─────────────────────────────────────────────────────────────────────────────
+FROM ghcr.io/rhanka/base/node-dev:26@sha256:11975b72663ddc26496810c2619c41b4cdd398ec5bade50847f222264242f2dd AS build
+WORKDIR /app
+
+# Copy the whole monorepo (the .dockerignore prunes node_modules, caches, raw
+# data, build artifacts, etc.) and install against the committed lockfile.
+# --chown: the dev base runs as nonroot 65532, which must be able to write dist/
+# next to the sources it compiles.
+COPY --chown=65532:65532 . .
+RUN npm ci
+
+# Compile all workspace packages to their dist/ outputs (topological order is
+# handled by scripts/run-workspaces.mjs).
+RUN npm run build
+
+# Produce a production-only dependency tree to copy into the runtime stage.
+RUN npm prune --omit=dev
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Stage 2 — runtime: hardened node + GDAL base, prod deps + built dist only.
+#
+# No RUN in this stage: the base has no shell and no coreutils. Ownership is set
+# with COPY --chown and the data-dir bridge runs at container start
+# (deploy/docker-entrypoint.cjs), never at build time.
+# ─────────────────────────────────────────────────────────────────────────────
+FROM ghcr.io/rhanka/base/geo-gdal:26@sha256:070fe8e536390b735d3dd13429e65a0d0ca8bb0bb2bc0b6f3b3ceab47b52d4eb AS runtime
+WORKDIR /app
+
+ENV NODE_ENV=production \
+    PORT=8787 \
+    GEO_DATA_DIR=/data/normalized
+
+# Build provenance: the git commit this image was built from, baked as the standard OCI revision
+# label so "which commit runs in prod?" is always answerable from the image/registry alone (the
+# hand-built stream-tag images had NO such marker — that is the freshness gap this closes). The CD
+# passes `--build-arg GIT_SHA=$GITHUB_SHA`; a local build leaves the default `unknown`.
+ARG GIT_SHA=unknown
+LABEL org.opencontainers.image.revision="${GIT_SHA}"
+ENV GEO_GIT_SHA="${GIT_SHA}"
+
+# Bring in the production node_modules and the compiled workspace packages.
+# Copying the whole tree (minus dev deps, pruned above) keeps the workspace
+# symlinks under node_modules/@sentropic/* intact so geo-core and the continent
+# source libs (geo-sources-americas / -europe) resolve at runtime (the latter via
+# the engine's optional dynamic import, ADR-0017).
+COPY --chown=65532:65532 --from=build /app/node_modules ./node_modules
+COPY --chown=65532:65532 --from=build /app/package.json ./package.json
+COPY --chown=65532:65532 --from=build /app/scripts ./scripts
+COPY --chown=65532:65532 --from=build /app/packages ./packages
+
+# server.js (packages/geo/dist/api/server.js) reads from a path resolved relative
+# to its own location: /app/data/normalized. The entrypoint bridges that fixed
+# path to the configurable $GEO_DATA_DIR (default /data/normalized, the mounted
+# PVC) by symlinking at start-up, so the documented CMD keeps working while the
+# data location stays env-driven.
+COPY --chown=65532:65532 deploy/docker-entrypoint.cjs ./deploy/docker-entrypoint.cjs
+
+# The Job/CronJob runner: the three SDA fetches of deploy/k8s/job-fetch.yaml in
+# sequence, argv-only, stopping on the first failure.
+COPY --chown=65532:65532 deploy/fetch-job/run-fetch-job.cjs ./deploy/fetch-job/run-fetch-job.cjs
+
+# Run as the hardened base's unprivileged user by numeric UID so Kubernetes
+# runAsNonRoot can verify the image user.
+USER 65532
+
+EXPOSE 8787
+
+ENTRYPOINT ["/usr/bin/node", "/app/deploy/docker-entrypoint.cjs"]
+# Default role: the geo-api server (same server, same data contract). The Jobs
+# override `command` with an argv array (e.g. the fetch runner above).
+CMD ["packages/geo/dist/api/server.js"]

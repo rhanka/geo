@@ -476,7 +476,8 @@ export function captureBacklogJobManifest(
         metadata: { labels },
         spec: {
           restartPolicy: "Never",
-          securityContext: { fsGroup: 1000, runAsNonRoot: true, seccompProfile: { type: "RuntimeDefault" } },
+          // 65532 = the hardened capture image's user/group.
+          securityContext: { fsGroup: 65532, runAsNonRoot: true, seccompProfile: { type: "RuntimeDefault" } },
           containers: [{
             name: "capture",
             image: manifest.image,
@@ -604,7 +605,8 @@ spec:
             - name: orchestrator
               image: ${manifest.image}
               imagePullPolicy: IfNotPresent
-              command: ["tsx", "src/pv-capture-backlog-run.ts"]
+              # No shell in the hardened capture image: node imports tsx itself.
+              command: ["node", "--import", "tsx", "src/pv-capture-backlog-run.ts"]
               env:
                 - name: PV_CAPTURE_BACKLOG_ID
                   value: "${manifest.id}"

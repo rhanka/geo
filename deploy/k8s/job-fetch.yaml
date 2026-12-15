@@ -1,12 +1,21 @@
 # geo-fetch — populates S3 object storage with normalized GeoJSON, reproducibly.
 #
-# Uses the same image as geo-api (gdal-bin is present, so bulk vector formats
-# ingest via ogr2ogr/ogrinfo). Writes to s3://sentropic-geo/normalized (ADR-0012);
-# the geo-api Deployment reads the same bucket via the StoreProvider. No PVC: an
-# emptyDir holds only the transient download cache + GDAL scratch.
+# Runs the gdal image (Dockerfile.gdal → ghcr.io/rhanka/geo-fetch), NOT geo-api:
+# geo-api serves the API on the hardened shell-less base and carries no gdal,
+# while `geo fetch` shells out to ogr2ogr/ogrinfo for bulk vector formats. Writes
+# to s3://sentropic-geo/normalized (ADR-0012); the geo-api Deployment reads the
+# same bucket via the StoreProvider. No PVC: an emptyDir holds only the transient
+# download cache + GDAL scratch.
 #
-# `geo fetch` takes one dataset per call, so the three Québec SDA datasets are
-# fetched in sequence. Re-run this Job to (re)populate or refresh the served data.
+# The image is the hardened base/geo-gdal (no shell, nonroot 65532): the former
+# multi-line `/bin/sh -c` blocks are now one argv per container, running the
+# committed runner deploy/fetch-job/run-fetch-job.cjs. It walks the same three
+# datasets with the same flags, in sequence, and stops at the first failure — the
+# shell's `set -eu`.
+#
+# Pin the published digest here once the first geo-fetch build is on GHCR
+# (`docker buildx imagetools inspect ghcr.io/rhanka/geo-fetch:<tag>`); the tag
+# below is the pre-hardening one and must be re-pinned before this Job is run.
 #
 #   kubectl -n geo apply -f deploy/k8s/job-fetch.yaml
 #   kubectl -n geo wait --for=condition=complete job/geo-fetch --timeout=20m
@@ -32,30 +41,29 @@ spec:
     spec:
       restartPolicy: Never
       securityContext:
+        # 65532 = the hardened base user/group; /scratch (the download cache of
+        # `.cache/geo` + GDAL scratch) must be writable by it.
+        fsGroup: 65532
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
       containers:
         - name: geo-fetch
-          image: ghcr.io/rhanka/geo-api:0.1.4
+          image: ghcr.io/rhanka/geo-fetch:0.1.4
           imagePullPolicy: IfNotPresent
           workingDir: /scratch
           # S3 connection (S3_ENDPOINT/S3_REGION/S3_ACCESS_KEY/S3_SECRET_KEY/S3_BUCKET).
           envFrom:
             - secretRef:
                 name: geo-s3-credentials
-          # `geo` is on PATH (symlinked to packages/geo/dist/cli/cli.js).
+          # argv only — there is no shell to run a `geo fetch …` line in. The
+          # runner calls `node packages/geo/dist/cli/cli.js fetch ca-qc/sda
+          # <dataset> --out s3://sentropic-geo/normalized` for qc-regions,
+          # qc-mrc then qc-municipalites.
           command:
-            - /bin/sh
-            - -c
-            - |
-              set -eu
-              OUT=s3://sentropic-geo/normalized
-              echo "Fetching Québec SDA boundaries into $OUT"
-              geo fetch ca-qc/sda qc-regions       --out "$OUT"
-              geo fetch ca-qc/sda qc-mrc           --out "$OUT"
-              geo fetch ca-qc/sda qc-municipalites --out "$OUT"
-              echo "geo-fetch complete"
+            - /usr/bin/node
+            - /app/deploy/fetch-job/run-fetch-job.cjs
+            - fetch
           resources:
             requests:
               cpu: 100m
@@ -111,27 +119,24 @@ spec:
         spec:
           restartPolicy: Never
           securityContext:
+            fsGroup: 65532
             runAsNonRoot: true
             seccompProfile:
               type: RuntimeDefault
           containers:
             - name: geo-fetch
-              image: ghcr.io/rhanka/geo-api:0.1.4
+              image: ghcr.io/rhanka/geo-fetch:0.1.4
               imagePullPolicy: IfNotPresent
               workingDir: /scratch
               envFrom:
                 - secretRef:
                     name: geo-s3-credentials
+              # `refresh` mode: `geo refresh --stale --out …` first, then the three
+              # fetches if it exits non-zero — the former `|| { …; }` fallback.
               command:
-                - /bin/sh
-                - -c
-                - |
-                  set -eu
-                  OUT=s3://sentropic-geo/normalized
-                  geo refresh --stale --out "$OUT" || \
-                    { geo fetch ca-qc/sda qc-regions       --out "$OUT"; \
-                      geo fetch ca-qc/sda qc-mrc           --out "$OUT"; \
-                      geo fetch ca-qc/sda qc-municipalites --out "$OUT"; }
+                - /usr/bin/node
+                - /app/deploy/fetch-job/run-fetch-job.cjs
+                - refresh
               resources:
                 requests:
                   cpu: 100m

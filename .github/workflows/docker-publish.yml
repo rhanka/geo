@@ -81,6 +81,11 @@ jobs:
           - image: geo-acquisition
             dockerfile: deploy/acquisition-job/Dockerfile
             context: .
+          # gdal job image (hardened base/geo-gdal: node 26 + ogr2ogr/ogrinfo, no
+          # shell): `geo fetch` needs GDAL, geo-api no longer carries it.
+          - image: geo-fetch
+            dockerfile: Dockerfile.gdal
+            context: .
           - image: normes-job
             dockerfile: deploy/normes-job/Dockerfile
             context: .
@@ -146,7 +151,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "26"
           cache: "npm"
 
       # Build the workspace before the image so a broken build fails fast and
