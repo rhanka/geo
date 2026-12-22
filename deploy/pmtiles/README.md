@@ -1,6 +1,6 @@
 # PMTiles sur Kubernetes
 
-Le Dockerfile embarque Tippecanoe et AWS CLI ; le script lit les GeoJSON depuis
+Le Dockerfile embarque Tippecanoe et s5cmd ; le script lit les GeoJSON depuis
 S3 et écrit les PMTiles dans le même bucket. Il s'exécute uniquement sur le
 cluster. Construire ou publier cette image ne lance aucun traitement.
 
@@ -24,5 +24,5 @@ Vérification locale sans capture ni accès S3 :
 ```bash
 docker build --network=host -t geo-pmtiles-check deploy/pmtiles
 docker run --rm --network none --entrypoint bash geo-pmtiles-check \
-  -c 'tippecanoe --version && aws --version && bash -n /usr/local/bin/build-pmtiles-job.sh'
+  -c 'tippecanoe --version && s5cmd version && bash -n /usr/local/bin/build-pmtiles-job.sh'
 ```
