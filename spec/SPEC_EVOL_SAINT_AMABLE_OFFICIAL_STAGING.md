@@ -20,7 +20,7 @@ L'acceptation exige l'égalité exacte des 109 OID, 109 codes raw/canoniques et 
 
 ### D3 — PDF canonique et intégrité ArcGIS
 
-Le champ `pdf` est la source canonique; `hyperlien` n'est qu'une corroboration dont le href doit être identique. Chaque URL doit viser un item ArcGIS public 32-hex, de type PDF, dont le titre correspond au code attendu. Le runner vérifie métadonnées avant/après, magic PDF, taille bornée, une page et SHA-256 des octets.
+Le champ `pdf` est la source canonique; `hyperlien` n'est qu'une corroboration dont le href doit être identique. Chaque URL doit viser un item ArcGIS public 32-hex, de type PDF, dont le titre correspond au code attendu. Le runner vérifie métadonnées avant/après, magic PDF, taille bornée, nombre de pages borné (1..4) et SHA-256 des octets. La borne 4 vaut deux fois le maximum mesuré sur la fence (2 pages, HCV-191, relevé 2026-07-16 reproduit au gel) : une grille peut légitimement déborder sur des pages de continuation de la même zone (D5), mais tout dépassement de la borne échoue fermé.
 
 L'autorité du compte de pages est le `/Count` de l'arbre de pages, jamais le nombre d'occurrences `/Type /Page` : une mise à jour incrémentale conserve l'objet page remplacé, donc une grille légitime d'une page peut en porter plusieurs. Un arbre de pages divergent échoue fermé (`PDF_PAGE_TREE_AMBIGUOUS`). Le nombre d'objets page reste exposé (`pageObjectCount`) à côté de `pageCount` pour distinguer un artefact de révision d'un vrai document multi-pages. La protection anti-substitution reste le SHA-256, le titre d'item et la taille.
 
@@ -46,7 +46,7 @@ Les 109 PDF ont une vraie couche texte. L'extraction primaire doit utiliser les 
 
 ### D9 — Goldens bloquants
 
-Les fixtures minimales sont : H-59 (3 variantes, hauteur 1–2), CEN-181 (3, hauteur 3–4), HCV-187 (7, variantes 2–2 et 2–3 conservées), PCV-197 (1, hauteur 1–5), TR-184 (6, hauteur 2–3). Aucun code synthétique ni libellé structurel dans les usages.
+Les fixtures minimales sont : H-59 (3 variantes, hauteur 1–2), CEN-181 (3, hauteur 3–4), HCV-187 (7, variantes 2–2 et 2–3 conservées), PCV-197 (1, hauteur 1–5), TR-184 (6, hauteur 2–3), HCV-191 (10 variantes multi-pages : 6 en page 1 hauteur 2–2 + 4 en page 2 hauteur 2–3). Aucun code synthétique ni libellé structurel dans les usages.
 
 ### D10 — Artefacts locaux déterministes
 
@@ -67,7 +67,7 @@ Le runner ingère directement le JSON `snake_case` du parseur de variantes sans 
 ## Gates `READY_STAGING`
 
 - source stable et ensemble exact 109/109;
-- 109 items/PDF valides, une page chacun, titres et headers conformes;
+- 109 items/PDF valides, pages bornées 1..4 avec variantes collectées sur chaque page, titres et headers conformes;
 - zéro code synthétique, usage structurel, collision ou PDF manquant;
 - variantes et provenance complètes pour 109 zones;
 - contrat sérialisé Lot 2 exact, sans colonne ou norme hors schéma;
@@ -84,6 +84,8 @@ Le run live identifie le PDF rejeté : OID 93, zone `HCV-191`, item `1907475766e
 **L'invariant une-page de D3 est donc FAUX** ; le document municipal est correct. Une zone à colonnes nombreuses déborde légitimement sur une deuxième page — c'est le cas multi-variantes de D5 poussé au-delà d'une page. La correction porte sur D3 (borne multi-pages) ET D5 (extraction des variantes à travers les pages d'une même zone), plus un golden `HCV-191`. La garde Lot 1 reste fermée tant que le Lot 2 ne lit pas la page 2 : la relâcher seule perdrait silencieusement les quatre variantes de la page 2, ce que D5/D6 interdisent.
 
 Il n'y a jamais eu de quota de lecture externe. La collecte Lot 1 live n'avait simplement aucun point d'entrée committé (`collectZonePdfContentManifest` n'était exercé que par les tests) ; `acquisition/src/saint-amable-lot1-collect.ts` comble ce manque. Aucun `READY_STAGING` n'a été créé et la géométrie officielle n'a pas été publiée.
+
+**Résolution (acceptance Lot 4)** : D3 est corrigée en borne multi-pages 1..4 (`maxPdfPages`, échec fermé au-delà) et D5 est implémentée par lecture page par page (`parseSaintAmableZoneVariantsMultiPage`) : chaque page de continuation est une grille complète de la même zone, ses variantes sont fusionnées avec `column_index` global et `page` ordinal, `page_count` est propagé au contrat sérialisé Lot 2 → Lot 3 et confronté au `pageCount` Lot 1 dans le runner. HCV-191 est golden bloquant (10 variantes). La lecture de vérification indépendante est produite depuis `pdftotext -layout` (`verificationFromPdftotextLayout`) : headers, marqueurs d'usage par colonne (positions des caractères) et cellules fusionnées (une seule valeur imprimée) y sont observés indépendamment de la lecture native bbox, et le parseur croise les deux lectures — tout désaccord rejette la zone.
 
 ## Revue contradictoire
 

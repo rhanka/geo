@@ -6,7 +6,10 @@ import {
   SAINT_AMABLE_USAGE_CODES,
   ZoneVariantExtractionError,
   nativeTextPageFromPdftohtmlXml,
+  nativeTextPagesFromPdftohtmlXml,
   parseSaintAmableZoneVariants,
+  parseSaintAmableZoneVariantsMultiPage,
+  verificationFromPdftotextBbox,
   type NativePageVerification,
   type ZoneVariantExtraction,
 } from "./grille-zone-variants.js";
@@ -508,6 +511,246 @@ describe("parseSaintAmableZoneVariants — strict evidence gates", () => {
     ).toThrowError(
       expect.objectContaining<Partial<ZoneVariantExtractionError>>({
         code: "invalid-native-page",
+      }),
+    );
+  });
+
+  it("still reads the first margin row when a section header prefixes its label", () => {
+    const primary = nativeTextPageFromPdftohtmlXml(
+      fixtureXml(h59.fixture),
+      "pdftohtml-xml/native-bbox",
+    );
+    const avant = primary.items.find((item) => item.text.startsWith("Avant"))!;
+    primary.items.push({
+      text: "BÂTIMENT",
+      bbox: { x0: 10, y0: avant.bbox.y0 + 4, x1: 200, y1: avant.bbox.y1 + 4 },
+    });
+
+    const result = parseSaintAmableZoneVariants({
+      expectedZone: h59.expectedZone,
+      primary,
+      verification: verification(h59),
+      ...FIXTURE_META,
+    });
+
+    const raws = result.variants.map((variant) => variant.norms.marge_avant_min?.raw);
+    expect(raws[0]).toBeTruthy();
+    expect(new Set(raws).size).toBe(1);
+  });
+});
+
+describe("parseSaintAmableZoneVariantsMultiPage — HCV-191 continuation golden", () => {
+  const page1Usages = [
+    ["h1", "p2"],
+    ["h1", "p2"],
+    ["h2", "p2"],
+    ["h2", "p2"],
+    ["h2", "p2"],
+    ["h2", "p2"],
+  ];
+  const page2Usages = [
+    ["h2", "h3", "c2", "c4", "p2"],
+    ["h2", "h3", "c2", "c4", "p2"],
+    ["h2", "h3", "c2", "c4", "p2"],
+    ["h2", "h3", "p2"],
+  ];
+
+  function multiVerification(usages: string[][]): NativePageVerification {
+    return {
+      method: "pdftotext-layout/independent",
+      rawZoneCodes: usages.map(() => "HCV-191"),
+      authorizedUsagesByColumn: usages,
+      mergedNormKeys: [],
+    };
+  }
+
+  function parseHcv191(): ZoneVariantExtraction {
+    return parseSaintAmableZoneVariantsMultiPage({
+      expectedZone: "HCV-191",
+      primaryPages: nativeTextPagesFromPdftohtmlXml(
+        fixtureXml("hcv-191.xml"),
+        "pdftohtml-xml/native-bbox",
+      ),
+      verifications: [multiVerification(page1Usages), multiVerification(page2Usages)],
+      ...FIXTURE_META,
+    });
+  }
+
+  it("collects 6 + 4 variants across both pages with global column indexes", () => {
+    const result = parseHcv191();
+
+    expect(result.zone_code).toBe("HCV-191");
+    expect(result.page).toBe(1);
+    expect(result.page_count).toBe(2);
+    expect(result.variants).toHaveLength(10);
+    expect(result.variants.map((variant) => variant.column_index)).toEqual([
+      0, 1, 2, 3, 4, 5, 6, 7, 8, 9,
+    ]);
+    expect(result.variants.map((variant) => variant.page)).toEqual([
+      1, 1, 1, 1, 1, 1, 2, 2, 2, 2,
+    ]);
+    expect(
+      result.header_observations.map((observation) => observation.raw_zone_codes.length),
+    ).toEqual([10, 10]);
+  });
+
+  it("preserves per-page height ranges and usage columns", () => {
+    const result = parseHcv191();
+
+    expect(
+      result.variants.map((variant) => [
+        variant.norms.hauteur_etages?.min,
+        variant.norms.hauteur_etages?.max,
+      ]),
+    ).toEqual([
+      [2, 2], [2, 2], [2, 2], [2, 2], [2, 2], [2, 2],
+      [2, 3], [2, 3], [2, 3], [2, 3],
+    ]);
+    expect(result.variants.map((variant) => variant.usages)).toEqual([
+      ...page1Usages,
+      ...page2Usages,
+    ]);
+  });
+
+  it("rejects a verification set that does not cover every page", () => {
+    expect(() =>
+      parseSaintAmableZoneVariantsMultiPage({
+        expectedZone: "HCV-191",
+        primaryPages: nativeTextPagesFromPdftohtmlXml(
+          fixtureXml("hcv-191.xml"),
+          "pdftohtml-xml/native-bbox",
+        ),
+        verifications: [multiVerification(page1Usages)],
+        ...FIXTURE_META,
+      }),
+    ).toThrowError(
+      expect.objectContaining<Partial<ZoneVariantExtractionError>>({
+        code: "invalid-native-page",
+      }),
+    );
+  });
+
+  it("rejects mixed reader methods across pages", () => {
+    const verifications = [multiVerification(page1Usages), multiVerification(page2Usages)];
+    verifications[1] = { ...verifications[1]!, method: "another-reader" };
+    expect(() =>
+      parseSaintAmableZoneVariantsMultiPage({
+        expectedZone: "HCV-191",
+        primaryPages: nativeTextPagesFromPdftohtmlXml(
+          fixtureXml("hcv-191.xml"),
+          "pdftohtml-xml/native-bbox",
+        ),
+        verifications,
+        ...FIXTURE_META,
+      }),
+    ).toThrowError(
+      expect.objectContaining<Partial<ZoneVariantExtractionError>>({
+        code: "non-independent-read",
+      }),
+    );
+  });
+});
+describe("verificationFromPdftotextBbox — independent bbox read", () => {
+  function word(x: number, y: number, text: string, width = 20, height = 6): string {
+    return `<word xMin="${x}" yMin="${y}" xMax="${x + width}" yMax="${y + height}">${text}</word>`;
+  }
+  function bboxPage(words: string[]): string {
+    return `<doc><page width="612" height="792">${words.join("")}</page></doc>`;
+  }
+  const METHOD = "pdftotext-bbox/independent";
+
+  it("reads header repetitions, usage markers by column and merged rows", () => {
+    const page = bboxPage([
+      word(400, 100, "H-59", 12),
+      word(440, 100, "H-59", 12),
+      word(480, 100, "H-59", 12),
+      word(100, 120, "Hab.", 30),
+      word(135, 120, "unifamiliale", 60),
+      word(200, 120, "(h1)", 20),
+      word(402, 120, "●", 4),
+      word(482, 120, "●", 4),
+      word(100, 135, "Hab.", 30),
+      word(200, 135, "(h2)", 20),
+      word(442, 135, "●", 4),
+      word(100, 150, "Usages", 35),
+      word(140, 150, "spécifiquement", 70),
+      word(215, 150, "permis", 30),
+      word(100, 170, "Avant", 30),
+      word(135, 170, "(m)", 15),
+      word(402, 170, "7,5", 12),
+      word(100, 185, "Latérale", 40),
+      word(145, 185, "(m)", 15),
+      word(402, 185, "2", 6),
+      word(442, 185, "2", 6),
+      word(100, 200, "*27", 18),
+      word(122, 200, ":", 4),
+    ]);
+
+    const verification = verificationFromPdftotextBbox(page, METHOD);
+
+    expect(verification.rawZoneCodes).toEqual(["H-59", "H-59", "H-59"]);
+    expect(verification.authorizedUsagesByColumn).toEqual([["h1"], ["h2"], ["h1"]]);
+    expect(verification.mergedNormKeys).toEqual(["marge_avant_min"]);
+  });
+
+  it("does not declare a merged cell when a footnote sits in another column (H-67)", () => {
+    const page = bboxPage([
+      word(400, 100, "H-67", 12),
+      word(440, 100, "H-67", 12),
+      word(100, 120, "(h1)", 20),
+      word(402, 120, "●", 4),
+      word(442, 120, "●", 4),
+      word(100, 135, "Usages", 35),
+      word(140, 135, "spécifiquement", 70),
+      word(215, 135, "permis", 30),
+      word(100, 170, "Latérale", 40),
+      word(145, 170, "(m)", 15),
+      word(402, 170, "1,5", 12),
+      word(442, 170, "*10", 14),
+      word(100, 200, "*10", 18),
+      word(122, 200, ":", 4),
+    ]);
+
+    const verification = verificationFromPdftotextBbox(page, METHOD);
+
+    expect(verification.mergedNormKeys).toEqual([]);
+  });
+
+  it("assigns a marker centered exactly on a boundary to the right column (C-26 i2)", () => {
+    const page = bboxPage([
+      word(400, 100, "C-26", 12),
+      word(440, 100, "C-26", 12),
+      word(480, 100, "C-26", 12),
+      word(520, 100, "C-26", 12),
+      word(560, 100, "C-26", 12),
+      word(640, 100, "C-26", 12),
+      word(100, 120, "(i2)", 20),
+      word(604, 120, "●", 4),
+      word(603, 135, "(i1)", 20),
+      word(100, 150, "Usages", 35),
+      word(140, 150, "spécifiquement", 70),
+      word(215, 150, "permis", 30),
+    ]);
+
+    const verification = verificationFromPdftotextBbox(page, METHOD);
+
+    expect(verification.authorizedUsagesByColumn).toEqual([[], [], [], [], [], ["i2"]]);
+  });
+
+  it("rejects a page without a zone header", () => {
+    expect(() => verificationFromPdftotextBbox(bboxPage([word(100, 100, "rien")]), METHOD)).toThrowError(
+      expect.objectContaining<Partial<ZoneVariantExtractionError>>({ code: "header-missing" }),
+    );
+  });
+
+  it("rejects a page without a usage-section boundary", () => {
+    const page = bboxPage([
+      word(400, 100, "H-59", 12),
+      word(100, 120, "(h1)", 20),
+    ]);
+    expect(() => verificationFromPdftotextBbox(page, METHOD)).toThrowError(
+      expect.objectContaining<Partial<ZoneVariantExtractionError>>({
+        code: "usage-section-missing",
       }),
     );
   });

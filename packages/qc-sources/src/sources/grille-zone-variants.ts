@@ -103,6 +103,8 @@ export type ZoneVariantNorms = Partial<Record<VariantNormKey, VariantNormCell>>;
 
 export interface ZoneVariant {
   column_index: number;
+  /** 1-based ordinal of the grid page this variant was printed on (D5 continuation). */
+  page: number;
   bbox: NativeBBox;
   usages: SaintAmableUsageCode[];
   structures: StructureLabel[];
@@ -116,7 +118,10 @@ export interface ZoneVariantExtraction {
   source_url: string;
   source_sha256: string;
   snapshot: string;
+  /** 1-based ordinal of the first grid page (the document always starts at 1). */
   page: number;
+  /** Number of grid pages the variants were collected across (D3 bounded continuation). */
+  page_count: number;
   header_observations: [
     { method: string; raw_zone_codes: string[] },
     { method: string; raw_zone_codes: string[] },
@@ -217,45 +222,62 @@ function assertNativeTextPageGeometry(page: NativeTextPage): void {
   }
 }
 
-/** Parse Poppler `pdftohtml -i -xml -stdout` into its native positioned spans. */
+/**
+ * Parse every page of Poppler `pdftohtml -i -xml -stdout` into native
+ * positioned spans, in document order. A bounded multi-page grid (D3/D5)
+ * yields one entry per printed page; callers assign 1-based ordinals.
+ */
+export function nativeTextPagesFromPdftohtmlXml(
+  xml: string,
+  method: string,
+): NativeTextPage[] {
+  const pages = Array.from(xml.matchAll(/<page\b([^>]*)>([\s\S]*?)<\/page>/gi));
+  if (pages.length === 0) {
+    fail("invalid-native-page", "pdftohtml input contains no page");
+  }
+  return pages.map((pageMatch) => {
+    const attrs = pageMatch[1]!;
+    const pageBody = pageMatch[2]!;
+    const page = numberAttr(attrs, "number");
+    const width = numberAttr(attrs, "width");
+    const height = numberAttr(attrs, "height");
+    const items: NativeTextItem[] = [];
+    const textRe = /<text\b([^>]*)>([\s\S]*?)<\/text>/gi;
+    let match: RegExpExecArray | null;
+    while ((match = textRe.exec(pageBody)) !== null) {
+      const itemAttrs = match[1];
+      const body = match[2];
+      if (itemAttrs === undefined || body === undefined) continue;
+      const x0 = numberAttr(itemAttrs, "left");
+      const y0 = numberAttr(itemAttrs, "top");
+      const itemWidth = numberAttr(itemAttrs, "width");
+      const itemHeight = numberAttr(itemAttrs, "height");
+      const text = decodeXmlText(body).replace(/\s+/g, " ").trim();
+      if (!text) continue;
+      items.push({
+        text,
+        bbox: { x0, y0, x1: x0 + itemWidth, y1: y0 + itemHeight },
+      });
+    }
+    const nativePage = { method, page, width, height, items };
+    assertNativeTextPageGeometry(nativePage);
+    return nativePage;
+  });
+}
+
+/** Parse Poppler `pdftohtml -i -xml -stdout` into its single native page. */
 export function nativeTextPageFromPdftohtmlXml(
   xml: string,
   method: string,
 ): NativeTextPage {
-  const pages = Array.from(xml.matchAll(/<page\b([^>]*)>([\s\S]*?)<\/page>/gi));
+  const pages = nativeTextPagesFromPdftohtmlXml(xml, method);
   if (pages.length !== 1) {
     fail(
       "invalid-native-page",
       `pdftohtml input must contain exactly one page; found ${pages.length}`,
     );
   }
-  const pageMatch = pages[0]!;
-  const attrs = pageMatch[1]!;
-  const pageBody = pageMatch[2]!;
-  const page = numberAttr(attrs, "number");
-  const width = numberAttr(attrs, "width");
-  const height = numberAttr(attrs, "height");
-  const items: NativeTextItem[] = [];
-  const textRe = /<text\b([^>]*)>([\s\S]*?)<\/text>/gi;
-  let match: RegExpExecArray | null;
-  while ((match = textRe.exec(pageBody)) !== null) {
-    const itemAttrs = match[1];
-    const body = match[2];
-    if (itemAttrs === undefined || body === undefined) continue;
-    const x0 = numberAttr(itemAttrs, "left");
-    const y0 = numberAttr(itemAttrs, "top");
-    const itemWidth = numberAttr(itemAttrs, "width");
-    const itemHeight = numberAttr(itemAttrs, "height");
-    const text = decodeXmlText(body).replace(/\s+/g, " ").trim();
-    if (!text) continue;
-    items.push({
-      text,
-      bbox: { x0, y0, x1: x0 + itemWidth, y1: y0 + itemHeight },
-    });
-  }
-  const nativePage = { method, page, width, height, items };
-  assertNativeTextPageGeometry(nativePage);
-  return nativePage;
+  return pages[0]!;
 }
 
 const EXPECTED_ZONE_RE = /^[A-Z][A-Z0-9]{0,3}-\d{1,3}$/;
@@ -490,23 +512,27 @@ const NORM_LABELS: readonly NormLabelSpec[] = [
     kind: "scalar",
     matches: (label) => /\blaterale totale\b/.test(label),
   },
+  // Unanchored on purpose: a vertical section header (e.g. "BÂTIMENT" printed
+  // half a row above "Avant") groups into the first row of its section and
+  // prefixes the label. "totale" stays first in this list so a totale row
+  // still wins over the plain laterale spec.
   {
     key: "marge_avant_min",
     unit: "m",
     kind: "scalar",
-    matches: (label) => /^avant\b/.test(label),
+    matches: (label) => /\bavant\b/.test(label),
   },
   {
     key: "marge_laterale_min",
     unit: "m",
     kind: "scalar",
-    matches: (label) => /^laterale\b/.test(label),
+    matches: (label) => /\blaterale\b/.test(label),
   },
   {
     key: "marge_arriere_min",
     unit: "m",
     kind: "scalar",
-    matches: (label) => /^arriere\b/.test(label),
+    matches: (label) => /\barriere\b/.test(label),
   },
   {
     key: "largeur_min",
@@ -671,6 +697,7 @@ export function parseSaintAmableZoneVariants(
 
   const variants: ZoneVariant[] = columns.map((bbox, column_index) => ({
     column_index,
+    page: 1,
     bbox,
     usages: [],
     structures: [],
@@ -800,7 +827,8 @@ export function parseSaintAmableZoneVariants(
     source_url: input.sourceUrl,
     source_sha256: input.sourceSha256,
     snapshot: input.snapshot,
-    page: input.primary.page,
+    page: 1,
+    page_count: 1,
     header_observations: [
       { method: input.primary.method, raw_zone_codes: primaryRaw },
       {
@@ -809,5 +837,279 @@ export function parseSaintAmableZoneVariants(
       },
     ],
     variants,
+  };
+}
+
+export interface ParseSaintAmableZoneVariantsMultiPageInput {
+  /** Canonical FeatureServer code. It is authority, never an extraction fallback. */
+  expectedZone: string;
+  /** One native page per printed grid page, in document order. */
+  primaryPages: NativeTextPage[];
+  /** Independent verification read for the same page ordinal. */
+  verifications: NativePageVerification[];
+  sourceUrl: string;
+  sourceSha256: string;
+  snapshot: string;
+}
+
+/**
+ * Collect variants across every page of a bounded multi-page grid (D3/D5).
+ * Each page is a complete printed grid, parsed by the single-page parser;
+ * variants keep document order with a global `column_index` and the page
+ * ordinal they were printed on. Any per-page ambiguity rejects the whole
+ * extraction — a continuation page is never silently dropped.
+ */
+export function parseSaintAmableZoneVariantsMultiPage(
+  input: ParseSaintAmableZoneVariantsMultiPageInput,
+): ZoneVariantExtraction {
+  if (input.primaryPages.length === 0 || input.verifications.length !== input.primaryPages.length) {
+    fail(
+      "invalid-native-page",
+      `multi-page parse needs one verification per page; got ${input.primaryPages.length} pages ` +
+        `and ${input.verifications.length} verifications`,
+    );
+  }
+  const primaryMethod = input.primaryPages[0]!.method;
+  const verificationMethod = input.verifications[0]!.method;
+  for (const [index, page] of input.primaryPages.entries()) {
+    if (page.method !== primaryMethod || input.verifications[index]!.method !== verificationMethod) {
+      fail(
+        "non-independent-read",
+        "multi-page inputs must use one primary method and one verification method throughout",
+      );
+    }
+  }
+
+  const variants: ZoneVariant[] = [];
+  const primaryRaw: string[] = [];
+  const verificationRaw: string[] = [];
+  const rawPresentations = new Set<string>();
+  for (const [index, page] of input.primaryPages.entries()) {
+    const parsed = parseSaintAmableZoneVariants({
+      expectedZone: input.expectedZone,
+      primary: page,
+      verification: input.verifications[index]!,
+      sourceUrl: input.sourceUrl,
+      sourceSha256: input.sourceSha256,
+      snapshot: input.snapshot,
+    });
+    const offset = variants.length;
+    for (const variant of parsed.variants) {
+      variants.push({ ...variant, column_index: offset + variant.column_index, page: index + 1 });
+    }
+    primaryRaw.push(...parsed.header_observations[0]!.raw_zone_codes);
+    verificationRaw.push(...parsed.header_observations[1]!.raw_zone_codes);
+    for (const raw of [...primaryRaw, ...verificationRaw]) rawPresentations.add(raw.trim());
+  }
+  if (rawPresentations.size !== 1) {
+    fail(
+      "normalization-collision",
+      `multiple raw headers normalize to ${input.expectedZone} across pages: ` +
+        `${[...rawPresentations].join(", ")}`,
+    );
+  }
+
+  return {
+    zone_code: input.expectedZone,
+    source_url: input.sourceUrl,
+    source_sha256: input.sourceSha256,
+    snapshot: input.snapshot,
+    page: 1,
+    page_count: input.primaryPages.length,
+    header_observations: [
+      { method: primaryMethod, raw_zone_codes: primaryRaw },
+      { method: verificationMethod, raw_zone_codes: verificationRaw },
+    ],
+    variants,
+  };
+}
+
+const BBOX_NUMERIC_TOKEN_RE = /^[+-]?\d+(?:[.,]\d+)?(?:\\[+-]?\d+(?:[.,]\d+)?)?$/;
+
+interface BboxWord {
+  text: string;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  cx: number;
+  cy: number;
+}
+
+function bboxWords(xhtml: string): BboxWord[] {
+  const words: BboxWord[] = [];
+  const wordRe = /<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)<\/word>/g;
+  for (const match of xhtml.matchAll(wordRe)) {
+    const x0 = Number(match[1]);
+    const y0 = Number(match[2]);
+    const x1 = Number(match[3]);
+    const y1 = Number(match[4]);
+    const text = decodeXmlText(match[5] ?? "").trim();
+    if (!text || ![x0, y0, x1, y1].every(Number.isFinite)) continue;
+    words.push({ text, x0, y0, x1, y1, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 });
+  }
+  return words;
+}
+
+/**
+ * Build the independent verification read from one page of `pdftotext -bbox`
+ * output (word boxes in PDF points, a different Poppler path than the
+ * `pdftohtml -xml` native read). Columns come from the printed header
+ * repetitions' centers with midpoint boundaries — the same geometric rule
+ * as the native parser, measured independently in points, so a marker
+ * printed at its cell edge lands on the same side of the boundary in both
+ * reads. A norm row with exactly one printed value — and no footnote token
+ * printed in another column — is reported as a merged cell (the municipal
+ * convention pinned by the H-59 golden); the native parser cross-checks
+ * every declaration and fails closed on mismatch. This reader observes
+ * only; it never invents a code or a usage.
+ */
+export function verificationFromPdftotextBbox(
+  pageXhtml: string,
+  method: string,
+): NativePageVerification {
+  const words = bboxWords(pageXhtml);
+
+  const headerCandidates = words.filter((word) => {
+    if (!OBSERVED_ZONE_RE.test(word.text)) return false;
+    try {
+      canonicalObservedZone(word.text);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  const bands: BboxWord[][] = [];
+  for (const candidate of [...headerCandidates].sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0)) {
+    const band = bands[bands.length - 1];
+    if (band && Math.abs(band[0]!.y0 - candidate.y0) <= 2) band.push(candidate);
+    else bands.push([candidate]);
+  }
+  bands.sort((a, b) => b.length - a.length || a[0]!.y0 - b[0]!.y0);
+  const headerBand = bands[0];
+  if (!headerBand || headerBand.length === 0) {
+    fail("header-missing", "bbox read found no zone header repetition");
+  }
+  const headers = [...headerBand].sort((a, b) => a.cx - b.cx);
+  const canonicalHeaders = new Set(headers.map((word) => canonicalObservedZone(word.text)));
+  if (canonicalHeaders.size !== 1) {
+    fail(
+      "header-mismatch",
+      `bbox header band observes multiple zone codes: ${[...canonicalHeaders].join(", ")}`,
+    );
+  }
+  const rawZoneCodes = headers.map((word) => word.text);
+  const centers = headers.map((word) => word.cx);
+  const boundaries = centers.map((center, index) => {
+    if (index === 0) {
+      return centers.length === 1
+        ? center - Math.max(18, headers[0]!.x1 - headers[0]!.x0)
+        : center - (centers[1]! - center) / 2;
+    }
+    return (centers[index - 1]! + center) / 2;
+  });
+  const columnOf = (cx: number): number => {
+    let column = -1;
+    for (const [index, boundary] of boundaries.entries()) {
+      if (cx >= boundary) column = index;
+    }
+    return column;
+  };
+  const headerTopY = Math.min(...headers.map((word) => word.y0));
+  const headerBottomY = Math.max(...headers.map((word) => word.y1));
+  const firstCenter = centers[0]!;
+  const firstBoundary = boundaries[0]!;
+
+  interface BboxRow {
+    cy: number;
+    words: BboxWord[];
+  }
+  const rows: BboxRow[] = [];
+  for (const word of [...words].sort((a, b) => a.cy - b.cy || a.cx - b.cx)) {
+    const row = rows[rows.length - 1];
+    if (row && Math.abs(word.cy - row.cy) <= 2.5) {
+      row.words.push(word);
+      row.cy = row.words.reduce((sum, current) => sum + current.cy, 0) / row.words.length;
+    } else {
+      rows.push({ cy: word.cy, words: [word] });
+    }
+  }
+  for (const row of rows) row.words.sort((a, b) => a.cx - b.cx);
+  const labelWords = (row: BboxRow): BboxWord[] =>
+    row.words.filter((word) => word.cx < firstBoundary);
+
+  let usageEndY = Number.POSITIVE_INFINITY;
+  for (const row of rows) {
+    if (row.cy <= headerBottomY) continue;
+    const text = fold(row.words.map((word) => word.text).join(" "));
+    if (/^usages specifiquement (?:permis|exclus)\b/.test(text)) {
+      usageEndY = row.cy;
+      break;
+    }
+  }
+  if (!Number.isFinite(usageEndY)) {
+    fail("usage-section-missing", "bbox read has no valid end boundary for the usage section");
+  }
+
+  const authorizedUsagesByColumn: string[][] = centers.map(() => []);
+  for (const row of rows) {
+    if (row.cy <= headerBottomY || row.cy >= usageEndY) continue;
+    const usages = labelWords(row)
+      .flatMap((word) => Array.from(word.text.matchAll(/\(([a-z]\d)\)/gi)))
+      .map((match) => match[1]!.toLowerCase());
+    if (usages.length === 0) continue;
+    for (const usage of usages) {
+      if (!SAINT_AMABLE_USAGE_CODES.has(usage)) {
+        fail("invalid-usage-code", `bbox usage outside the closed vocabulary: ${usage}`);
+      }
+    }
+    for (const word of row.words) {
+      if (word.text !== "●") continue;
+      const column = columnOf(word.cx);
+      if (column >= 0) authorizedUsagesByColumn[column]!.push(...usages);
+    }
+  }
+
+  const readingOrder = [...words].sort((a, b) => a.cy - b.cy || a.cx - b.cx);
+  let noteStartY = Number.POSITIVE_INFINITY;
+  for (const [index, word] of readingOrder.entries()) {
+    if (!/^\*\d+$/.test(word.text) || word.x0 >= firstCenter) continue;
+    const next = readingOrder[index + 1];
+    if (next && next.text === ":" && Math.abs(next.cy - word.cy) <= 3) {
+      noteStartY = Math.min(noteStartY, word.cy);
+    }
+  }
+
+  const mergedCountsByKey = new Map<VariantNormKey, number[]>();
+  for (const row of rows) {
+    if (row.cy <= headerTopY || row.cy >= noteStartY) continue;
+    const foldedLabel = fold(labelWords(row).map((word) => word.text).join(" "));
+    const spec = NORM_LABELS.find((candidate) => candidate.matches(foldedLabel));
+    if (!spec) continue;
+    const inColumns = row.words.filter((word) => word.cx >= firstBoundary);
+    const numerics = inColumns.filter((word) => BBOX_NUMERIC_TOKEN_RE.test(word.text));
+    const footnotes = inColumns.filter((word) => /^\*\d+$/.test(word.text));
+    let mergedCandidate = false;
+    if (numerics.length === 1) {
+      const column = columnOf(numerics[0]!.cx);
+      mergedCandidate =
+        column >= 0 && footnotes.every((footnote) => columnOf(footnote.cx) === column);
+    }
+    const counts = mergedCountsByKey.get(spec.key) ?? [];
+    counts.push(mergedCandidate ? 1 : 2);
+    mergedCountsByKey.set(spec.key, counts);
+  }
+  const mergedNormKeys: VariantNormKey[] = [];
+  if (centers.length > 1) {
+    for (const [key, counts] of mergedCountsByKey) {
+      if (counts.every((count) => count === 1)) mergedNormKeys.push(key);
+    }
+  }
+
+  return {
+    method,
+    rawZoneCodes,
+    authorizedUsagesByColumn,
+    mergedNormKeys,
   };
 }
