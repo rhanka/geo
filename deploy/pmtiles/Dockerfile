@@ -36,15 +36,10 @@
 # base image). Its libraries (libselinux, libsepol, libacl, libattr,
 # libpcre2; libcrypto already ships in the base) come from the fetch stage.
 #
-# GNU xargs is copied in (findutils, same pattern as split) because busybox
-# xargs caps its total argument list at 32 KiB minus 2048 bytes: the ZONES
-# step pipes ~868 zone files through `find -print0 | xargs -0 tippecanoe
-# ... --force`, which busybox would split into several tippecanoe
-# invocations, each --force overwriting the previous .pmtiles — only the
-# last batch would survive and be uploaded, exit 0. GNU xargs takes the
-# whole list in one invocation. Its only NEEDED library is libc.so.6
-# (readelf-verified on the pinned package), already in the base; no extra
-# libraries to copy. The job script stays byte-identical.
+# GNU xargs is copied in (findutils, same pattern as split), but the ZONES
+# step no longer relies on xargs list-passing (build-pmtiles-job.sh mapfile
+# construction, PR #465): even GNU xargs splits at its 128 KiB buffer, so
+# copying GNU xargs alone was insufficient. Only NEEDED library: libc.so.6.
 # Every other command the script calls is a verified busybox applet.
 #
 # No Python anywhere: s5cmd (single Go binary, pinned by version AND sha256
