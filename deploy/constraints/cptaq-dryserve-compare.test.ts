@@ -1,0 +1,373 @@
+// Run from the repo root: npx vitest run deploy/constraints/cptaq-dryserve-compare.test.ts
+// Synthetic fixtures only: no GDAL, no container, no S3.
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import type { Feature, FeatureCollection, Polygon } from "geojson";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { parse } from "yaml";
+
+import { cptaqServeRunSlug, renderCptaqServeJob } from "../../acquisition/src/lib/cptaq-serve-render.js";
+import { buildOgr2OgrArgs } from "../../packages/geo/src/acquire/gdal.js";
+import {
+  buildCptaqServedCollections,
+  CPTAQ_LAYER,
+  CPTAQ_PHASE1_CITIES,
+  CPTAQ_PREPROD_BUCKET,
+  CPTAQ_UPSTREAM_URI,
+} from "../../packages/geo/src/constraints/cptaq.js";
+import {
+  buildReport,
+  compareDirectories,
+  constraintRefOf,
+  main,
+  maxCoordinateDelta,
+  parseFlags,
+  parseImageOutput,
+  PHASE_A_OGR2OGR_FLAGS,
+  writeVerifiedSample,
+  type CapturedImageOutput,
+  type CompareReport,
+  type SideResult,
+} from "./cptaq-dryserve-compare.js";
+
+const NAD83 = [
+  'GEOGCRS["NAD83",',
+  '    DATUM["North American Datum 1983",',
+  '        ELLIPSOID["GRS 1980",6378137,298.257222101]],',
+  '    ID["EPSG",4269]]',
+];
+
+function layerText(wkt: readonly string[] = NAD83, metadata = "  DBF_DATE_LAST_UPDATE=2026-05-01"): string {
+  return [
+    `Layer name: ${CPTAQ_LAYER}`, "Metadata:", metadata, "Geometry: Polygon",
+    "Layer SRS WKT:", ...wkt, "Data axis to CRS axis mapping: 2,1", "id: Integer (9.0)", "",
+  ].join("\n");
+}
+
+function square(minX: number, minY: number, maxX: number, maxY: number): Polygon {
+  return {
+    type: "Polygon",
+    coordinates: [[[minX, minY], [maxX, minY], [maxX, maxY], [minX, maxY], [minX, minY]]],
+  };
+}
+
+function feature(id: number, zonage: string, geometry: Polygon): Feature<Polygon, Record<string, unknown>> {
+  return { type: "Feature", properties: { id, mrc: null, zonage, date_maj: "2026-05-01" }, geometry };
+}
+
+/** Two served zones and one non-agricole zone. Fresh objects on every call, so a test can mutate them. */
+function source(): FeatureCollection<Polygon, Record<string, unknown>> {
+  return {
+    type: "FeatureCollection",
+    features: [
+      feature(1, "Zone agricole", square(-75, 44.5, -71, 46)),
+      feature(2, "Zone non agricole", square(-70, 47, -69, 48)),
+      feature(3, "Zone agricole", square(-70, 45, -69, 46)),
+    ],
+  };
+}
+
+function capture(overrides: Partial<CapturedImageOutput> & { geojson?: unknown } = {}): CapturedImageOutput {
+  const { geojson = source(), ...rest } = overrides;
+  return {
+    version: "GDAL 3.6.2, released 2023/01/02\n",
+    layersText: `1: ${CPTAQ_LAYER} (Polygon)\n`,
+    layerText: layerText(),
+    geojsonBytes: Buffer.from(JSON.stringify(geojson)),
+    ...rest,
+  };
+}
+
+const NEW_VERSION = 'GDAL 3.13.4 "synthetic"\n';
+
+async function side(value: CapturedImageOutput): Promise<SideResult> {
+  try {
+    return { ok: true, value: await parseImageOutput(value) };
+  } catch (error) {
+    return { ok: false, error: (error as Error).message };
+  }
+}
+
+async function compareWith(
+  overrides: Partial<CapturedImageOutput> & { geojson?: unknown },
+): Promise<CompareReport> {
+  return buildReport(await side(capture()), await side(capture({ version: NEW_VERSION, ...overrides })));
+}
+
+const classes = (report: CompareReport): string[] =>
+  report.findings.map((item) => `${item.class}:${item.code}`);
+
+describe("replay through the production parsers", () => {
+  it("reads layer, CRS and served identities from captured files", async () => {
+    const parsed = await parseImageOutput(capture());
+    expect(parsed.layers).toEqual([{ name: CPTAQ_LAYER, geometryType: "Polygon" }]);
+    expect(parsed.sourceCrsWkt).toBe(NAD83.map((line) => line.trim()).join(""));
+    expect(parsed.features).toHaveLength(3);
+    expect(parsed.refs.size).toBe(2);
+  });
+
+  it("computes the constraint_ref the real serve builder emits", () => {
+    const digest = "a".repeat(64);
+    const geometry = square(-75, 44.5, -71, 46);
+    const [collection] = buildCptaqServedCollections({
+      source: { type: "FeatureCollection", features: [feature(1, "Zone agricole", geometry)] },
+      boundaries: {
+        type: "FeatureCollection",
+        features: CPTAQ_PHASE1_CITIES.map(({ code, name }) => ({
+          type: "Feature", properties: { code, name }, geometry: square(-72.6, 45.1, -72.5, 45.2),
+        })),
+      },
+      context: {
+        bucket: CPTAQ_PREPROD_BUCKET,
+        rawArtifactUri: `s3://${CPTAQ_PREPROD_BUCKET}/raw/cptaq/cas/${digest}.bin`,
+        captureManifestUri: `s3://${CPTAQ_PREPROD_BUCKET}/capture/_runs/constraints-x/manifest.jsonl`,
+        boundaryArtifactUri: `s3://${CPTAQ_PREPROD_BUCKET}/normalized/x.geojson`,
+        boundarySha256: `sha256:${digest}`,
+        sourceCrsWkt: NAD83.join(""),
+        proof: {
+          url: CPTAQ_UPSTREAM_URI, method: "test", retrieved_at: "2026-08-31T22:00:00.000Z",
+          sha256: `sha256:${digest}`,
+        },
+      },
+    });
+    expect(collection!.features[0]!.properties.constraint_ref).toBe(constraintRefOf(geometry));
+  });
+
+  it("uses the ogr2ogr arguments of the runner, and the README documents the same ones", async () => {
+    const operands = ["/out/out.geojson", "/vsizip//in/archive.zip", CPTAQ_LAYER] as const;
+    const args = buildOgr2OgrArgs({
+      outPath: operands[0], source: operands[1], layer: operands[2], tolerance: null, coordinatePrecision: null,
+    });
+    expect(args).toEqual([...PHASE_A_OGR2OGR_FLAGS, ...operands]);
+    const readme = await readFile(new URL("./README.md", import.meta.url), "utf8");
+    expect(readme).toContain(`--entrypoint ogr2ogr "$IMG" ${args.join(" ")}\n`);
+  });
+});
+
+describe("drift classification", () => {
+  it("only the version differs: identical", async () => {
+    const report = await compareWith({});
+    expect(report).toMatchObject({ verdict: "identical", exit_code: 0, findings: [] });
+  });
+
+  it("GeoJSON spacing and key order: neutral", async () => {
+    const reordered = source().features.map(({ type, properties, geometry }) => ({
+      geometry: { coordinates: geometry.coordinates, type: geometry.type }, properties, type,
+    }));
+    const text = JSON.stringify({ features: reordered, type: "FeatureCollection" }, null, 2);
+    const report = await compareWith({ geojsonBytes: Buffer.from(text) });
+    expect(classes(report)).toEqual(["neutral:geojson-formatting"]);
+    expect(report).toMatchObject({ verdict: "neutral", exit_code: 0 });
+  });
+
+  it("a GeoJSON member the runner never reads: neutral", async () => {
+    const report = await compareWith({ geojson: { ...source(), xy_coordinate_resolution: 1e-7 } });
+    expect(classes(report)).toEqual(["neutral:geojson-envelope"]);
+    expect(report.exit_code).toBe(0);
+  });
+
+  it("unparsed ogrinfo metadata: neutral", async () => {
+    const report = await compareWith({ layerText: layerText(NAD83, "  DBF_DATE_LAST_UPDATE=2026-05-02") });
+    expect(classes(report)).toEqual(["neutral:ogrinfo-text"]);
+  });
+
+  it("another WKT that still designates EPSG:4269: owner decision", async () => {
+    const wkt = [...NAD83.slice(0, -1), '    USAGE[SCOPE["Geodesy."]],', NAD83.at(-1)!];
+    const report = await compareWith({ layerText: layerText(wkt) });
+    expect(classes(report)).toEqual(["to-decide:source-crs-wkt", "neutral:ogrinfo-text"]);
+    expect(report).toMatchObject({ verdict: "to-decide", exit_code: 2 });
+  });
+
+  it("a WKT that designates another CRS: blocking", async () => {
+    const report = await compareWith({ layerText: layerText([...NAD83.slice(0, -1), '    ID["EPSG",4326]]']) });
+    expect(classes(report)).toContain("blocking:source-crs-wkt");
+    expect(report.exit_code).toBe(1);
+  });
+
+  it("a served vertex moved by 1e-7 degree: blocking, with the size of the move", async () => {
+    const geojson = source();
+    geojson.features[0]!.geometry.coordinates[0]![1]![0]! += 1e-7;
+    const report = await compareWith({ geojson });
+    expect(classes(report)).toEqual(["blocking:constraint-ref"]);
+    expect(report.exit_code).toBe(1);
+    expect(report.findings[0]!.details).toMatchObject({
+      added: 1, lost: 1, changed_features: 1, changed_sample: [{ feature_index: 0, max_delta_degrees: 1e-7 }],
+    });
+  });
+
+  it("a blocking drift wins over a CRS decision", async () => {
+    const geojson = source();
+    geojson.features[0]!.geometry.coordinates[0]![1]![0]! += 1e-7;
+    const wkt = [...NAD83.slice(0, -1), '    USAGE[SCOPE["Geodesy."]],', NAD83.at(-1)!];
+    const report = await compareWith({ geojson, layerText: layerText(wkt) });
+    expect(classes(report)).toContain("to-decide:source-crs-wkt");
+    expect(report).toMatchObject({ verdict: "blocking", exit_code: 1 });
+  });
+
+  it("a feature lost: blocking on the count and on its constraint_ref", async () => {
+    const geojson = source();
+    geojson.features.pop();
+    const report = await compareWith({ geojson });
+    expect(classes(report)).toEqual(["blocking:feature-count", "blocking:constraint-ref"]);
+  });
+
+  it("an attribute changed, even one that is not served: blocking", async () => {
+    const geojson = source();
+    geojson.features[1]!.properties["mrc"] = "Coaticook";
+    expect(classes(await compareWith({ geojson }))).toEqual(["blocking:attributes"]);
+  });
+
+  it("Polygon turned into MultiPolygon: blocking on the type and the constraint_ref", async () => {
+    const geojson = source() as FeatureCollection;
+    const polygon = geojson.features[0]!.geometry as Polygon;
+    geojson.features[0]!.geometry = { type: "MultiPolygon", coordinates: [polygon.coordinates] };
+    expect(classes(await compareWith({ geojson })))
+      .toEqual(["blocking:geometry-type", "blocking:constraint-ref"]);
+  });
+
+  it("geometry drift on a feature that is not served: blocking by default", async () => {
+    const geojson = source();
+    geojson.features[1]!.geometry = square(-70, 47, -69, 48.5);
+    expect(classes(await compareWith({ geojson }))).toEqual(["blocking:geometry-unclassified"]);
+  });
+
+  it("layer geometry type changed: blocking", async () => {
+    const report = await compareWith({ layersText: `1: ${CPTAQ_LAYER} (Multi Polygon)\n` });
+    expect(classes(report)).toEqual(["blocking:layers", "neutral:ogrinfo-text"]);
+  });
+
+  it("the same GDAL version on both sides: blocking, nothing was compared", async () => {
+    const report = await compareWith({ version: capture().version });
+    expect(classes(report)).toEqual(["blocking:same-gdal-version"]);
+  });
+
+  it.each([
+    ["layer absent", { layersText: "1: other (Polygon)\n" }, /does not contain required layer/],
+    ["CRS absent", { layerText: "Layer name: x\n" }, /source CRS is absent/],
+    ["non-polygonal repair result",
+      { geojson: { type: "FeatureCollection", features: [{ type: "Feature", properties: {},
+        geometry: { type: "GeometryCollection", geometries: [] } }] } }, /must be Polygon\/MultiPolygon/],
+    ["unknown source attribute",
+      { geojson: { type: "FeatureCollection", features: [{ ...source().features[0]!,
+        properties: { zonage: "Zone agricole", owner: "x" } }] } }, /property whitelist rejected: owner/],
+    ["empty layer", { geojson: { type: "FeatureCollection", features: [] } }, /no "Zone agricole" feature/],
+    ["GDAL version unknown", { version: "\n" }, /version\.txt is empty/],
+  ])("production parser or guard failure (%s): blocking", async (_label, overrides, message) => {
+    const report = await compareWith(overrides);
+    expect(classes(report)).toEqual(["blocking:parser-failure"]);
+    expect(report.findings[0]!.message).toMatch(message);
+    expect(report.exit_code).toBe(1);
+  });
+});
+
+describe("maxCoordinateDelta", () => {
+  it("measures the largest move, and returns null when the structure differs", () => {
+    expect(maxCoordinateDelta([[0, 0], [1, 1]], [[0, 0.5], [1, 1.25]])).toBe(0.5);
+    expect(maxCoordinateDelta([[0, 0]], [[0, 0], [1, 1]])).toBeNull();
+    expect(maxCoordinateDelta([[0, 0]], [[[0, 0]]])).toBeNull();
+  });
+});
+
+describe("files and CLI", () => {
+  let work: string;
+  beforeEach(async () => { work = await mkdtemp(join(tmpdir(), "cptaq-dryserve-test-")); });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await rm(work, { recursive: true, force: true });
+  });
+
+  async function writeCapture(name: string, value: CapturedImageOutput): Promise<string> {
+    const directory = join(work, name);
+    await mkdir(directory);
+    await writeFile(join(directory, "version.txt"), value.version);
+    await writeFile(join(directory, "layers.txt"), value.layersText);
+    await writeFile(join(directory, "layer.txt"), value.layerText);
+    await writeFile(join(directory, "out.geojson"), value.geojsonBytes);
+    return directory;
+  }
+
+  it("compare prints the report and returns the verdict's exit code", async () => {
+    const geojson = source();
+    geojson.features.pop();
+    const oldDir = await writeCapture("old", capture());
+    const newDir = await writeCapture("new", capture({ version: NEW_VERSION, geojson }));
+    const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    expect(await main(["compare", "--old", oldDir, "--new", newDir])).toBe(1);
+    expect(JSON.parse(String(stdout.mock.calls[0]![0]))).toMatchObject({
+      verdict: "blocking", old: { feature_count: 3, agricole_count: 2 }, new: { feature_count: 2 },
+    });
+  });
+
+  it("a missing captured file is a blocking failure, not a pass", async () => {
+    const oldDir = await writeCapture("old", capture());
+    const report = await compareDirectories(oldDir, join(work, "absent"));
+    expect(classes(report)).toEqual(["blocking:parser-failure"]);
+    expect(report.findings[0]!.message).toMatch(/^new: ENOENT/);
+  });
+
+  it("sample writes verified bytes, and never overwrites", async () => {
+    const bytes = Buffer.from("PK synthetic");
+    const digest = createHash("sha256").update(bytes).digest("hex");
+    const options = { key: `raw/cptaq/cas/${digest}.bin`, out: join(work, "archive.zip") };
+    expect(await writeVerifiedSample(options, async () => bytes)).toEqual({ sha256: digest, bytes: bytes.length });
+    expect(await readFile(options.out)).toEqual(bytes);
+    await expect(writeVerifiedSample(options, async () => bytes)).rejects.toThrow(/EEXIST/);
+  });
+
+  it("sample writes nothing when the bytes do not match the key", async () => {
+    const out = join(work, "archive.zip");
+    await expect(
+      writeVerifiedSample({ key: `raw/cptaq/cas/${"0".repeat(64)}.bin`, out }, async () => Buffer.from("x")),
+    ).rejects.toThrow(/do not match their CAS key/);
+    await expect(readFile(out)).rejects.toThrow(/ENOENT/);
+  });
+
+  it("sample refuses a key outside the CPTAQ CAS before reading anything", async () => {
+    const read = vi.fn(async () => Buffer.from("x"));
+    await expect(
+      writeVerifiedSample({ key: "normalized/x.geojson", out: join(work, "archive.zip") }, read),
+    ).rejects.toThrow(/--key must be/);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("rejects missing, unknown and repeated flags", () => {
+    expect(parseFlags(["--new", "b", "--old", "a"], "old", "new")).toEqual({ old: "a", new: "b" });
+    expect(() => parseFlags(["--old", "a"], "old", "new")).toThrow(/Usage/);
+    expect(() => parseFlags(["--old", "a", "--publish", "x"], "old", "new")).toThrow(/invalid argument --publish/);
+    expect(() => parseFlags(["--old", "a", "--old", "b"], "old", "new")).toThrow(/invalid argument --old/);
+  });
+});
+
+describe("cptaq-dryserve-job.yaml", () => {
+  it("renders to one Job that runs the same dry-run command in two pinned images", async () => {
+    const template = await readFile(new URL("./cptaq-dryserve-job.yaml", import.meta.url), "utf8");
+    const runStamp = "constraints-20260901T131718Z-0-542687d9-0d5d-4d82-ba23-85fb18e35108";
+    const rawCasKey = `raw/cptaq/cas/${"a".repeat(64)}.bin`;
+    const captureManifestKey = `capture/_runs/${runStamp}/manifest.jsonl`;
+    const job = parse(renderCptaqServeJob(template, { runStamp, rawCasKey, captureManifestKey }));
+
+    expect(job.metadata.name).toBe(`cptaq-dryserve-${cptaqServeRunSlug(runStamp)}`);
+    expect(job.metadata.name.length).toBeLessThanOrEqual(63);
+    expect(job.metadata.namespace).toBe("geo-preprod");
+    expect(job.spec.backoffLimit).toBe(0);
+
+    const pod = job.spec.template.spec;
+    expect(pod.initContainers).toHaveLength(1);
+    expect(pod.containers).toHaveLength(1);
+    const { name: oldName, image: oldImage, ...oldRest } = pod.initContainers[0];
+    const { name: newName, image: newImage, ...newRest } = pod.containers[0];
+    expect([oldName, newName]).toEqual(["ancienne", "nouvelle"]);
+    expect(oldImage).toMatch(/^ghcr\.io\/rhanka\/geo-api@sha256:[0-9a-f]{64}$/);
+    expect(newImage).toMatch(/^ghcr\.io\/rhanka\/geo-fetch@sha256:[0-9a-f]{64}$/);
+    // Everything but the image is identical, and neither side can publish.
+    expect(newRest).toEqual(oldRest);
+    expect(newRest.command).toEqual(["node", "packages/geo/dist/constraints/cptaq-runner.js"]);
+    expect(newRest.args).toEqual(["--raw-cas-key", rawCasKey, "--capture-manifest-key", captureManifestKey]);
+    expect(newRest.env).toContainEqual({ name: "S3_BUCKET", value: CPTAQ_PREPROD_BUCKET });
+    expect(newRest.securityContext).toEqual({ allowPrivilegeEscalation: false, capabilities: { drop: ["ALL"] } });
+  });
+});
