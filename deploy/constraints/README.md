@@ -42,6 +42,21 @@ sections 3 (procedure), 4 (manifest diff, separate PR) and 5 (GO/NO-GO, rollback
 **Before starting**: the freeze is lifted, the owner accepts a temporary copy of the raw on the
 workstation (otherwise run Phase B only), and `geo-s3-credentials` exists in `geo-preprod`.
 
+### Harness tests: not run by CI
+
+**A green CI says nothing about this harness.** `npm test` runs the workspaces only (`packages/*`, `apps/*`,
+`acquisition`); `deploy/**` is outside them, and no workflow references `cptaq-dryserve`. CI does not
+type-check the harness either. Its tests run only when someone runs them, from the repo root:
+
+```bash
+npx vitest run deploy/constraints/cptaq-dryserve-compare.test.ts
+```
+
+So far they have run only locally, under Node 22 (v22.22.1) and vitest 4.0.18, while the repo requires
+`engines.node >=26` and vitest `^4.1.12`: their result on the required versions is `unverified`. Before a GO,
+run them under Node >=26 after `npm ci --ignore-scripts`, and store the output, with `node --version` and the
+commit sha, next to the dry-serve evidence.
+
 ### Phase A: offline comparison
 
 Prerequisites, from the repo root: `npm ci --ignore-scripts`, then
@@ -88,8 +103,8 @@ canonical JSON. For the measured capture, expect 1446 features, 510 of them agri
 |---|---|---|
 | 0 | `identical` / `neutral` | GeoJSON formatting, GeoJSON members the runner never reads, unparsed `ogrinfo` text |
 | 2 | `to-decide` | only `source_crs_wkt` differs and it still designates EPSG:4269 |
-| 1 | `blocking` | `constraint_ref`, feature count, attributes, geometry or layer type, parser failure, same GDAL version on both sides, any difference the plan does not list |
-| 3 | none | usage or I/O error of the tool itself |
+| 1 | `blocking` | `constraint_ref`, feature count, attributes, geometry or layer type, a WKT that no longer designates EPSG:4269, parser failure, captured file missing or unreadable, same GDAL version on both sides, any difference the plan does not list |
+| 3 | none, no report | invalid usage of either subcommand; any `sample` failure (bucket other than preprod, key outside the CPTAQ CAS, sha256 mismatch, S3 read error, output file that already exists or cannot be written) |
 
 The Bash hook of this repo refuses commands starting with `flock` or `diff`: an agent needs a committed
 script for those lines, a human can run them as they are.
@@ -118,7 +133,8 @@ Expect `dry_run: true`, `publication_object_count: 28`, 4 collections and an emp
   image equal those of the 4 served `ca-qc-constraints-<slug>.latest.json`); both containers exit 0;
   layer, type and CRS are read by the production parsers; the 4 `snapshot_sha256` are identical between
   images; nothing changed under `normalized/ca-qc-constraints/`; the evidence is stored off the
-  workstation, the PR is reviewed and CI is green.
+  workstation, the PR is reviewed and CI is green; the harness tests, which CI does not run, passed in a
+  manual run under Node >=26 whose output is stored with the evidence.
 - **Conditional GO, owner decision**: only `source_crs_wkt` differs and still designates EPSG:4269.
 - **NO-GO**: any `constraint_ref`, type, attribute or feature count change; an image the cluster cannot
   pull; a witness failure without an explanation.

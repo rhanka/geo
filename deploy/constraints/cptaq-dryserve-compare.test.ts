@@ -1,9 +1,11 @@
 // Run from the repo root: npx vitest run deploy/constraints/cptaq-dryserve-compare.test.ts
 // Synthetic fixtures only: no GDAL, no container, no S3.
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import type { Feature, FeatureCollection, Polygon } from "geojson";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -340,6 +342,61 @@ describe("files and CLI", () => {
     expect(() => parseFlags(["--old", "a", "--publish", "x"], "old", "new")).toThrow(/invalid argument --publish/);
     expect(() => parseFlags(["--old", "a", "--old", "b"], "old", "new")).toThrow(/invalid argument --old/);
   });
+});
+
+// Exit code 3 is set by the entry point when main() rejects, so only a real process can prove it.
+describe("process exit codes", () => {
+  const TIMEOUT_MS = 30_000;
+  let work: string;
+  beforeEach(async () => { work = await mkdtemp(join(tmpdir(), "cptaq-dryserve-cli-")); });
+  afterEach(async () => { await rm(work, { recursive: true, force: true }); });
+
+  /** Run the CLI in its own process. The environment is replaced, not extended: without any S3 credential,
+   * a regression that reached the S3 client would fail there instead of making a network call. */
+  function runCli(
+    args: readonly string[], env: Record<string, string> = {},
+  ): Promise<{ code: unknown; stdout: string; stderr: string }> {
+    const script = fileURLToPath(new URL("./cptaq-dryserve-compare.ts", import.meta.url));
+    return new Promise((resolve) => {
+      execFile(process.execPath, ["--import", "tsx", script, ...args], {
+        cwd: fileURLToPath(new URL("../../", import.meta.url)),
+        env: { PATH: process.env["PATH"] ?? "", S3_ENV_FILE: join(work, "no-credentials.env"), ...env },
+        timeout: TIMEOUT_MS - 5_000,
+      }, (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr }));
+    });
+  }
+
+  it("sample refuses the prod bucket: exit 3, the refusal message, nothing written", async () => {
+    const key = `raw/cptaq/cas/${"a".repeat(64)}.bin`;
+    const result = await runCli(
+      ["sample", "--key", key, "--out", join(work, "archive.zip")], { S3_BUCKET: "sentropic-geo-prod" },
+    );
+    expect(result).toEqual({
+      code: 3,
+      stdout: "",
+      stderr: `CPTAQ normalize/serve refuses bucket sentropic-geo-prod; only ${CPTAQ_PREPROD_BUCKET} is writable\n`,
+    });
+    expect(await readdir(work)).toEqual([]);
+  }, TIMEOUT_MS);
+
+  it.each<[string, string[]]>([
+    ["no subcommand", []],
+    ["unknown subcommand", ["publish"]],
+    ["missing flag", ["compare", "--old", "a"]],
+    ["unknown flag", ["compare", "--old", "a", "--publish", "x"]],
+  ])("invalid usage (%s): exit 3 and the usage text, no report", async (_label, args) => {
+    const result = await runCli(args);
+    expect(result).toMatchObject({ code: 3, stdout: "" });
+    expect(result.stderr).toContain("Usage: cptaq-dryserve-compare.ts sample");
+  }, TIMEOUT_MS);
+
+  it("missing captured files are a blocking drift: exit 1, not 3", async () => {
+    const result = await runCli(["compare", "--old", join(work, "old"), "--new", join(work, "new")]);
+    expect(result.code).toBe(1);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      verdict: "blocking", findings: [{ code: "parser-failure" }, { code: "parser-failure" }],
+    });
+  }, TIMEOUT_MS);
 });
 
 describe("cptaq-dryserve-job.yaml", () => {
