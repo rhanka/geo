@@ -36,13 +36,44 @@ sync_geojson() {
   echo "[$(date -u +%H:%M:%S)] synced $n .geojson from $src"
 }
 
+# Shell mirror of isCanonicalGeojsonKey (packages/geo/src/storage/canonical-key.ts),
+# the rule geo-api uses to decide what is served: no path segment starts with `_`,
+# and the basename stem contains neither `__` nor `.`. Keep the two in step.
+# $1 is the key RELATIVE to the synced prefix.
+is_canonical_geojson() {
+  local stem
+  [[ "$1" == *.geojson ]] || return 1
+  [[ "/$1" != */_* ]] || return 1
+  stem="${1##*/}"
+  stem="${stem%.geojson}"
+  [[ "$stem" != *__* && "$stem" != *.* ]]
+}
+
 echo "[$(date -u +%H:%M:%S)] ZONES sync"
 sync_geojson "s3://$B/normalized/ca-qc-zonage/*" /w/zones/
-echo "[$(date -u +%H:%M:%S)] ZONES tippecanoe ($(find /w/zones -name '*.geojson' | wc -l) files)"
-find /w/zones -name '*.geojson' -print0 | xargs -0 tippecanoe \
+# The prefix also holds backups (_replaced/, _zone-source-fold-backups/,
+# *.additive-prebackup.geojson). They are filtered here, on the local list, because
+# --exclude on the sync is unsafe (see sync_geojson).
+mapfile -d '' -t synced < <(find /w/zones -name '*.geojson' -print0)
+wait "$!"   # a failed find must stop the job, not shorten the list
+files=()
+for f in "${synced[@]}"; do
+  if is_canonical_geojson "${f#/w/zones/}"; then files+=("$f"); fi
+done
+echo "[$(date -u +%H:%M:%S)] ZONES ${#synced[@]} synced, ${#files[@]} canonical kept, $((${#synced[@]} - ${#files[@]})) excluded"
+if [ "${#files[@]}" -eq 0 ]; then
+  echo "FATAL: no canonical .geojson under s3://$B/normalized/ca-qc-zonage/" >&2
+  exit 1
+fi
+# ONE tippecanoe call with the whole array, never xargs: xargs splits a list larger
+# than its buffer (128 KiB GNU, ~30 KiB busybox) into several calls, and --force makes
+# each call overwrite the previous output, so only the last batch would be uploaded
+# with exit 0. An array too large for the kernel fails the exec, which stops the job.
+echo "[$(date -u +%H:%M:%S)] ZONES tippecanoe (${#files[@]} files)"
+tippecanoe \
   -o /w/out/qc-zones.pmtiles -l zones -n "QC zonage" \
   -Z4 -z13 --coalesce-densest-as-needed --drop-densest-as-needed --simplification 8 \
-  --maximum-tile-bytes 500000 --force
+  --maximum-tile-bytes 500000 --force "${files[@]}"
 "${A[@]}" cp /w/out/qc-zones.pmtiles "s3://$B/pmtiles/qc-zones.pmtiles"
 echo "[$(date -u +%H:%M:%S)] ZONES done $(stat -c%s /w/out/qc-zones.pmtiles) bytes"
 rm -rf /w/zones
