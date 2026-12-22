@@ -139,7 +139,7 @@ jobs:
       BASCULE_WORKDIR: ${{ github.workspace }}/.bascule-work
       CLI: deploy/ci/bascule-preprod/bascule.mjs
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Compute CONFIRM_EXPECTED (anti-rejeu = date du jour UTC) + auto-CONFIRM planifié
         env:
@@ -155,10 +155,10 @@ jobs:
             echo "auto-CONFIRM (schedule) = ${today}"
           fi
 
-      - name: Setup Node 22
-        uses: actions/setup-node@v4
+      - name: Setup Node 26
+        uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "26"
 
       # Contrat e2e : un CYCLE_ID mal formé échoue AVANT toute action (0 kubectl).
       - name: e2e — valider CYCLE_ID
@@ -297,7 +297,7 @@ jobs:
       BASCULE_WORKDIR: ${{ github.workspace }}/.bascule-work
       CLI: deploy/ci/bascule-preprod/bascule.mjs
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Compute CONFIRM_EXPECTED (anti-rejeu = date du jour UTC) + auto-CONFIRM planifié
         env:
@@ -313,10 +313,10 @@ jobs:
             echo "auto-CONFIRM (schedule) = ${today}"
           fi
 
-      - name: Setup Node 22
-        uses: actions/setup-node@v4
+      - name: Setup Node 26
+        uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "26"
 
       # Contrat e2e : un CYCLE_ID mal formé échoue AVANT toute action (0 kubectl).
       - name: e2e — valider CYCLE_ID
@@ -470,15 +470,15 @@ jobs:
       BASCULE_WORKDIR: ${{ github.workspace }}/.bascule-work
       CLI: deploy/ci/bascule-preprod/bascule.mjs
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Compute CONFIRM_EXPECTED (anti-rejeu = date du jour UTC)
         run: echo "CONFIRM_EXPECTED=iso-prod-$(date -u +%F)" >> "$GITHUB_ENV"
 
-      - name: Setup Node 22
-        uses: actions/setup-node@v4
+      - name: Setup Node 26
+        uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "26"
 
       - name: e2e — valider CYCLE_ID
         if: ${{ inputs.CYCLE_ID != '' }}
@@ -592,15 +592,15 @@ jobs:
       BASCULE_WORKDIR: ${{ github.workspace }}/.bascule-work
       CLI: deploy/ci/bascule-preprod/bascule.mjs
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Compute CONFIRM_EXPECTED (anti-rejeu = date du jour UTC)
         run: echo "CONFIRM_EXPECTED=iso-prod-$(date -u +%F)" >> "$GITHUB_ENV"
 
-      - name: Setup Node 22
-        uses: actions/setup-node@v4
+      - name: Setup Node 26
+        uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "26"
 
       - name: e2e — valider CYCLE_ID
         if: ${{ inputs.CYCLE_ID != '' }}
@@ -775,12 +775,12 @@ jobs:
       PG_SHA256: ${{ needs.restore.outputs.pg_sha256 }}
       DUMP_STARTED_AT: ${{ needs.restore.outputs.dump_started_at }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Setup Node 22
-        uses: actions/setup-node@v4
+      - name: Setup Node 26
+        uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "26"
 
       - name: e2e — valider CYCLE_ID
         run: node deploy/ci/bascule-preprod/served-ids.mjs validate-cycle-id

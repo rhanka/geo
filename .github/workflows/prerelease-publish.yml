@@ -49,13 +49,13 @@ jobs:
     # OWNER GATE (required reviewer = owner) — see header.
     environment: geo-release
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: "24"
+          node-version: "26"
           registry-url: "https://registry.npmjs.org"
 
       - name: Guard — merged-to-default + non-latest tag + prerelease version (fail-closed)
