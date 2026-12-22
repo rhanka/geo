@@ -430,6 +430,31 @@ describe("ArcGIS item and PDF evidence", () => {
     ).toBe("PDF_PAGE_COUNT_MISMATCH");
   });
 
+  it("should accept a bounded multi-page continuation and reject beyond the bound", () => {
+    const body = Buffer.from(
+      "%PDF-1.7\n" +
+        "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n" +
+        "2 0 obj\n<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>\nendobj\n" +
+        "3 0 obj\n<< /Type /Page /Parent 2 0 R >>\nendobj\n" +
+        "4 0 obj\n<< /Type /Page /Parent 2 0 R >>\nendobj\n" +
+        "trailer\n<< /Root 1 0 R >>\n%%EOF\n",
+    );
+    const options = {
+      expectedBytes: body.length,
+      contentLength: String(body.length),
+      contentType: "application/pdf",
+      minBytes: 10,
+      maxBytes: 1_000,
+    };
+    expect(validatePdfBytes(body, { ...options, maxPages: 4 })).toMatchObject({
+      pageCount: 2,
+      pageObjectCount: 2,
+    });
+    expect(captureError(() => validatePdfBytes(body, { ...options, maxPages: 1 })).code).toBe(
+      "PDF_PAGE_COUNT_MISMATCH",
+    );
+  });
+
   it("should reject a truncated PDF", () => {
     const truncated = Buffer.from("%PDF-1.7\n1 0 obj\n<< /Type /Page >>\nendobj\n");
     expect(
@@ -639,6 +664,7 @@ describe("deterministic content manifest", () => {
       oidChunkSize: 2,
       minPdfBytes: 10,
       maxPdfBytes: 1_000,
+      maxPdfPages: 1,
     });
 
     expect(manifest.records.map((record) => record.code)).toEqual(["H-1", "H-2"]);
@@ -670,6 +696,7 @@ describe("deterministic content manifest", () => {
         oidChunkSize: 2,
         minPdfBytes: 10,
         maxPdfBytes: 1_000,
+        maxPdfPages: 1,
       });
     } catch (error) {
       pageCountError = error;
@@ -684,7 +711,7 @@ describe("deterministic content manifest", () => {
       },
       cause: expect.objectContaining({
         code: "PDF_PAGE_COUNT_MISMATCH",
-        details: { pageCount: 2, pageObjectCount: 2 },
+        details: { pageCount: 2, pageObjectCount: 2, maxPages: 1 },
       }),
     });
   });

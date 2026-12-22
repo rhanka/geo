@@ -224,7 +224,83 @@ describe("adaptSerializedLot2Extraction", () => {
         zoneCode: "H-59",
         pdfSha256: wrongPage.source_sha256,
       }),
-    ).toThrow("Lot 2 page must equal the one-page Lot 1 evidence for H-59");
+    ).toThrow("Lot 2 page must equal 1 for H-59");
+  });
+
+  function multiPageLot2Extraction(): SerializedLot2ZoneExtraction {
+    const base = serializedLot2Extraction("HCV-191");
+    const first = base.variants[0]!;
+    return {
+      ...base,
+      page_count: 2,
+      header_observations: [
+        { method: "pdftohtml-xml/native-bbox", raw_zone_codes: ["HCV-191", "HCV-191"] },
+        { method: "layout-text", raw_zone_codes: ["HCV-191", "HCV-191"] },
+      ],
+      variants: [
+        { ...first, column_index: 0, page: 1 },
+        { ...first, column_index: 1, page: 2 },
+      ],
+    };
+  }
+
+  it("should accept bounded multi-page variants sharing x-ranges across pages", () => {
+    const source = multiPageLot2Extraction();
+
+    const adapted = adaptSerializedLot2Extraction(source, {
+      zoneCode: "HCV-191",
+      pdfSha256: source.source_sha256,
+    });
+
+    expect(adapted.variants.map((variant) => [variant.columnIndex, variant.page])).toEqual([
+      [0, 1],
+      [1, 2],
+    ]);
+    expect(adapted.provenance?.["page_count"]).toBe(2);
+  });
+
+  it("should reject multi-page contracts with missing pages, gaps or same-page overlap", () => {
+    const missingPage = multiPageLot2Extraction();
+    delete (missingPage.variants[1] as { page?: number }).page;
+    expect(() =>
+      adaptSerializedLot2Extraction(missingPage, {
+        zoneCode: "HCV-191",
+        pdfSha256: missingPage.source_sha256,
+      }),
+    ).toThrow("omits its page in a 2-page extraction");
+
+    const gap = multiPageLot2Extraction();
+    gap.variants = gap.variants.map((variant, index) => ({
+      ...variant,
+      page: 1,
+      bbox: { x0: 100 + index * 100, y0: 10, x1: 200 + index * 100, y1: 700 },
+    }));
+    expect(() =>
+      adaptSerializedLot2Extraction(gap, {
+        zoneCode: "HCV-191",
+        pdfSha256: gap.source_sha256,
+      }),
+    ).toThrow("must cover pages 1..2");
+
+    const overlap = multiPageLot2Extraction();
+    overlap.variants[1] = { ...overlap.variants[1]!, page: 1 };
+    expect(() =>
+      adaptSerializedLot2Extraction(overlap, {
+        zoneCode: "HCV-191",
+        pdfSha256: overlap.source_sha256,
+      }),
+    ).toThrow("overlap or are out of order on page 1");
+  });
+
+  it("should reject a page_count beyond the bounded continuation", () => {
+    const source = multiPageLot2Extraction();
+    source.page_count = 5;
+    expect(() =>
+      adaptSerializedLot2Extraction(source, {
+        zoneCode: "HCV-191",
+        pdfSha256: source.source_sha256,
+      }),
+    ).toThrow("outside the bounded range 1..4");
   });
 
   it("should reject duplicate methods, empty headers and foreign observed codes", () => {
@@ -960,7 +1036,7 @@ describe("runLocalZonePdfStaging", () => {
     expect(result.status).toBe("ready");
   });
 
-  it("should require a one-page PDF integrity attestation", async () => {
+  it("should require the extraction to declare every PDF page", async () => {
     const outDir = await outputDir();
     const records = [record(1, "H-59")];
     const source = new MockSource(records);
@@ -976,8 +1052,8 @@ describe("runLocalZonePdfStaging", () => {
     });
 
     expect(result.status).toBe("failed");
-    expect(result.errors.join(" ")).toContain("PDF page count 2 != 1");
-    expect(extractor.calls).toBe(0);
+    expect(result.errors.join(" ")).toContain("extraction page count 1 != PDF page count 2");
+    expect(extractor.calls).toBe(1);
   });
 
   it("should accept the exact Lot 1 pinned ArcGIS itemdata redirect", async () => {
