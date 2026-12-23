@@ -57,6 +57,7 @@
 
 - `acquisition/src/zonage-norms-arcgis-zonepdf-stage.ts`
 - `acquisition/src/zonage-norms-arcgis-zonepdf-stage.test.ts`
+- `acquisition/src/saint-amable-lot4-acceptance.ts`
 - `acquisition/src/lib/arcgis-zonepdf-stage.ts`
 - `acquisition/src/lib/arcgis-zonepdf-stage.test.ts`
 - `acquisition/src/lib/arcgis-zonepdf-stage-runner.ts`
