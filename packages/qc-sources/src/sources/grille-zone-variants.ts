@@ -65,7 +65,11 @@ export interface NativePageVerification {
   method: string;
   rawZoneCodes: readonly string[];
   authorizedUsagesByColumn: ReadonlyArray<ReadonlyArray<string>>;
-  /** Norm rows independently observed as one physical cell spanning all columns. */
+  /**
+   * Norm rows independently observed as one printed value centered on the
+   * whole column span (geometric proof of a merged cell). A lone value
+   * printed inside one column is never declared merged.
+   */
   mergedNormKeys: readonly VariantNormKey[];
 }
 
@@ -153,7 +157,8 @@ export type ZoneVariantExtractionErrorCode =
   | "invalid-usage-code"
   | "usage-marker-mismatch"
   | "norm-merge-mismatch"
-  | "norm-conflict";
+  | "norm-conflict"
+  | "irregular-header-spacing";
 
 export class ZoneVariantExtractionError extends Error {
   readonly code: ZoneVariantExtractionErrorCode;
@@ -409,6 +414,61 @@ function bboxUnion(tokens: readonly PositionedToken[]): NativeBBox {
   };
 }
 
+function medianValue(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+}
+
+/**
+ * Header centers with unheaded columns restored. A regulatory column whose
+ * header cell is printed blank (C-26: the `i2` column) leaves a gap of
+ * exactly twice the regular header pitch, while every row still prints its
+ * value/marker centered on the missing column. Insert that center instead
+ * of widening the neighbouring column and concatenating two variants'
+ * values. Any other irregular spacing fails closed.
+ */
+function augmentedHeaderCenters(centers: readonly number[]): number[] {
+  if (centers.length < 3) return [...centers];
+  const gaps = centers.slice(1).map((center, index) => center - centers[index]!);
+  const pitch = medianValue(gaps);
+  if (!Number.isFinite(pitch) || pitch <= 0) {
+    fail("irregular-header-spacing", "zone header centers do not define a positive pitch");
+  }
+  const augmented: number[] = [centers[0]!];
+  for (const [index, gap] of gaps.entries()) {
+    const ratio = gap / pitch;
+    if (ratio >= 1.75 && ratio <= 2.25) {
+      augmented.push(centers[index]! + gap / 2);
+    } else if (ratio < 0.6 || ratio > 1.4) {
+      fail(
+        "irregular-header-spacing",
+        `header gap ${index} is ${ratio.toFixed(2)}x the regular pitch ${pitch.toFixed(1)}; ` +
+          "refusing to guess column boundaries",
+      );
+    }
+    augmented.push(centers[index + 1]!);
+  }
+  return augmented;
+}
+
+/**
+ * Geometric proof of a merged norm cell: the single printed value is
+ * centered on the whole column span (within a quarter pitch of the span
+ * midpoint). With an even column count the midpoint is a boundary between
+ * the two middle columns, so a value centered there cannot belong to one
+ * column; with an odd count the midpoint coincides with the middle column
+ * center and proves nothing. A lone value centered on its own column —
+ * H-59, H-67, P-14, A1-108 — is never spread.
+ */
+function isCenteredOnSpan(cx: number, centers: readonly number[]): boolean {
+  if (centers.length < 2 || centers.length % 2 !== 0) return false;
+  const gaps = centers.slice(1).map((center, index) => center - centers[index]!);
+  const pitch = medianValue(gaps);
+  const spanMid = (centers[0]! + centers[centers.length - 1]!) / 2;
+  return Math.abs(cx - spanMid) <= pitch / 4;
+}
+
 function columnBboxes(
   headers: readonly NativeTextItem[],
   page: NativeTextPage,
@@ -434,16 +494,27 @@ function columnBboxes(
       },
     ];
   } else {
-    const boundaries: number[] = [];
-    boundaries.push(centers[0]! - (centers[1]! - centers[0]!) / 2);
-    for (let index = 0; index < centers.length - 1; index += 1) {
-      boundaries.push((centers[index]! + centers[index + 1]!) / 2);
+    const augmented = augmentedHeaderCenters(centers);
+    const entries: Array<{ cx: number; y0: number }> = [];
+    let headerIndex = 0;
+    for (const cx of augmented) {
+      if (headerIndex < headers.length && Math.abs(centers[headerIndex]! - cx) < 1e-9) {
+        entries.push({ cx, y0: headers[headerIndex]!.bbox.y0 });
+        headerIndex += 1;
+      } else {
+        entries.push({ cx, y0: entries[entries.length - 1]!.y0 });
+      }
     }
-    const last = centers.length - 1;
-    boundaries.push(centers[last]! + (centers[last]! - centers[last - 1]!) / 2);
-    columns = centers.map((_center, index) => ({
+    const boundaries: number[] = [];
+    boundaries.push(augmented[0]! - (augmented[1]! - augmented[0]!) / 2);
+    for (let index = 0; index < augmented.length - 1; index += 1) {
+      boundaries.push((augmented[index]! + augmented[index + 1]!) / 2);
+    }
+    const last = augmented.length - 1;
+    boundaries.push(augmented[last]! + (augmented[last]! - augmented[last - 1]!) / 2);
+    columns = entries.map((entry, index) => ({
       x0: boundaries[index]!,
-      y0: headers[index]!.bbox.y0,
+      y0: entry.y0,
       x1: boundaries[index + 1]!,
       y1: gridEnd,
     }));
@@ -673,6 +744,7 @@ export function parseSaintAmableZoneVariants(
     input.primary.height,
   );
   const columns = columnBboxes(headerItems, input.primary, noteDefinitionY);
+  const columnCenters = columns.map((column) => (column.x0 + column.x1) / 2);
   const firstColumnX = columns[0]!.x0;
   const tokens = tokensFromItems(input.primary.items).filter(
     (token) => token.cy > firstHeaderY && token.cy < noteDefinitionY,
@@ -758,6 +830,14 @@ export function parseSaintAmableZoneVariants(
         .filter((cell) => cell.raw.length > 0);
       if (present.length === 1 && variants.length > 1 && mergedNormKeys.has(norm.key)) {
         const source = present[0]!;
+        const union = bboxUnion(source.tokens);
+        if (!isCenteredOnSpan((union.x0 + union.x1) / 2, columnCenters)) {
+          fail(
+            "norm-merge-mismatch",
+            `verification declared ${norm.key} merged but the printed value is not centered ` +
+              "on the column span; refusing to spread a single-column value",
+          );
+        }
         for (const variant of variants) {
           variant.norms[norm.key] = normCell(source.raw, source.tokens, norm, "merged");
         }
@@ -958,11 +1038,13 @@ function bboxWords(xhtml: string): BboxWord[] {
  * repetitions' centers with midpoint boundaries — the same geometric rule
  * as the native parser, measured independently in points, so a marker
  * printed at its cell edge lands on the same side of the boundary in both
- * reads. A norm row with exactly one printed value — and no footnote token
- * printed in another column — is reported as a merged cell (the municipal
- * convention pinned by the H-59 golden); the native parser cross-checks
- * every declaration and fails closed on mismatch. This reader observes
- * only; it never invents a code or a usage.
+ * reads. A blank header cell (C-26's `i2` column) is restored from the
+ * regular pitch instead of widening its neighbour. A norm row is reported
+ * as a merged cell only when its single printed value is centered on the
+ * whole column span and no footnote token is printed in another column;
+ * a lone value centered on its own column (H-59, H-67, P-14, A1-108) is
+ * never spread. The native parser re-checks the geometry and fails closed
+ * on mismatch. This reader observes only; it never invents a code or a usage.
  */
 export function verificationFromPdftotextBbox(
   pageXhtml: string,
@@ -1000,13 +1082,14 @@ export function verificationFromPdftotextBbox(
   }
   const rawZoneCodes = headers.map((word) => word.text);
   const centers = headers.map((word) => word.cx);
-  const boundaries = centers.map((center, index) => {
+  const augmented = augmentedHeaderCenters(centers);
+  const boundaries = augmented.map((center, index) => {
     if (index === 0) {
-      return centers.length === 1
+      return augmented.length === 1
         ? center - Math.max(18, headers[0]!.x1 - headers[0]!.x0)
-        : center - (centers[1]! - center) / 2;
+        : center - (augmented[1]! - center) / 2;
     }
-    return (centers[index - 1]! + center) / 2;
+    return (augmented[index - 1]! + center) / 2;
   });
   const columnOf = (cx: number): number => {
     let column = -1;
@@ -1051,7 +1134,7 @@ export function verificationFromPdftotextBbox(
     fail("usage-section-missing", "bbox read has no valid end boundary for the usage section");
   }
 
-  const authorizedUsagesByColumn: string[][] = centers.map(() => []);
+  const authorizedUsagesByColumn: string[][] = augmented.map(() => []);
   for (const row of rows) {
     if (row.cy <= headerBottomY || row.cy >= usageEndY) continue;
     const usages = labelWords(row)
@@ -1093,14 +1176,16 @@ export function verificationFromPdftotextBbox(
     if (numerics.length === 1) {
       const column = columnOf(numerics[0]!.cx);
       mergedCandidate =
-        column >= 0 && footnotes.every((footnote) => columnOf(footnote.cx) === column);
+        column >= 0 &&
+        isCenteredOnSpan(numerics[0]!.cx, augmented) &&
+        footnotes.every((footnote) => columnOf(footnote.cx) === column);
     }
     const counts = mergedCountsByKey.get(spec.key) ?? [];
     counts.push(mergedCandidate ? 1 : 2);
     mergedCountsByKey.set(spec.key, counts);
   }
   const mergedNormKeys: VariantNormKey[] = [];
-  if (centers.length > 1) {
+  if (augmented.length > 1) {
     for (const [key, counts] of mergedCountsByKey) {
       if (counts.every((count) => count === 1)) mergedNormKeys.push(key);
     }
