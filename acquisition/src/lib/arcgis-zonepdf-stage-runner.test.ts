@@ -227,6 +227,38 @@ describe("adaptSerializedLot2Extraction", () => {
     ).toThrow("Lot 2 page must equal 1 for H-59");
   });
 
+  it("should accept a restored unheaded column whose printed headers fall below the variant count (C-26)", () => {
+    const source = serializedLot2Extraction("C-26");
+    const first = source.variants[0]!;
+    source.variants = [
+      { ...first, column_index: 0, bbox: { x0: 100, y0: 10, x1: 200, y1: 700 } },
+      {
+        ...first,
+        column_index: 1,
+        bbox: { x0: 210, y0: 10, x1: 310, y1: 700 },
+        usages: ["i2"],
+      },
+    ];
+    // Both reads print only 7 of 8 headers for the real C-26 grid; here 1 of 2.
+    const adapted = adaptSerializedLot2Extraction(source, {
+      zoneCode: "C-26",
+      pdfSha256: source.source_sha256,
+    });
+    expect(adapted.variants).toHaveLength(2);
+    expect(adapted.variants[1]!.usages).toEqual(["i2"]);
+
+    const disagreeing = structuredClone(source) as SerializedLot2ZoneExtraction;
+    (disagreeing.header_observations[1] as unknown as { raw_zone_codes: string[] }).raw_zone_codes.push(
+      "C-26",
+    );
+    expect(() =>
+      adaptSerializedLot2Extraction(disagreeing, {
+        zoneCode: "C-26",
+        pdfSha256: source.source_sha256,
+      }),
+    ).toThrow("disagree on printed multiplicity");
+  });
+
   function multiPageLot2Extraction(): SerializedLot2ZoneExtraction {
     const base = serializedLot2Extraction("HCV-191");
     const first = base.variants[0]!;
@@ -1275,6 +1307,34 @@ describe("conservative preview and diff", () => {
     expect(preview.conflictingFields).toEqual(["hauteur_max"]);
     expect(preview.structure).toEqual([]);
     expect(preview.usages).toEqual(["h1", "p2"]);
+  });
+
+  it("should treat identical norm values in different column bboxes as the same preview value (H-67 COS)", () => {
+    const cell = (x0: number) => ({
+      raw: "0,7",
+      value: 0.7,
+      min: null,
+      max: null,
+      unit: "ratio",
+      bbox: { x0, y0: 589, x1: x0 + 11, y1: 598 },
+      scope: "column",
+    });
+    const source = record(1, "H-67");
+    const preview = conservativePreview(source, {
+      zoneCode: "H-67",
+      variants: [cell(627), cell(665)].map((cos, columnIndex) => ({
+        columnIndex,
+        bbox: { x0: 620 + columnIndex * 37, y0: 0, x1: 657 + columnIndex * 37, y1: 700 },
+        usages: ["h1"],
+        structure: [],
+        footnotes: [],
+        fields: { cos_max: cos },
+      })),
+      provenance: { method: "native-bbox" },
+    });
+
+    expect(preview.conflictingFields).toEqual([]);
+    expect(preview.fields.cos_max).toMatchObject({ raw: "0,7", value: 0.7 });
   });
 
   it("should classify added, removed, changed and unchanged zones deterministically", () => {
