@@ -29,6 +29,118 @@ GDAL 3.6.2 (`Unknown option name '-json'`). Two defences:
   the image's GDAL version; only an in-image smoke can. **This is the coverage that was missing**
   (the root cause of "green in CI / broken in image").
 
+## Dry-serve: comparing two images before a digest change
+
+Changing the image of `cptaq-serve-job.yaml` changes GDAL, PROJ, GEOS and Node at once.
+`constraint_ref` is a sha256 of the geometry `ogr2ogr` writes, so a move of 1e-7 degree changes a served
+identifier. The dry-serve runs the current image (`geo-api@sha256:8e572cb5…`) and the candidate
+(`geo-fetch@sha256:0ce3b62e…`) on the same raw, with **no S3 write**.
+
+Source of this procedure: the `geo-constraints-design` plan, Track item `01MAG1Z2VBK6421E9A5TKH5PH6`,
+sections 3 (procedure), 4 (manifest diff, separate PR) and 5 (GO/NO-GO, rollback).
+
+**Before starting**: the freeze is lifted, the owner accepts a temporary copy of the raw on the
+workstation (otherwise run Phase B only), and `geo-s3-credentials` exists in `geo-preprod`.
+
+### Harness tests: not run by CI
+
+**A green CI says nothing about this harness.** `npm test` runs the workspaces only (`packages/*`, `apps/*`,
+`acquisition`); `deploy/**` is outside them, and no workflow references `cptaq-dryserve`. CI does not
+type-check the harness either. Its tests run only when someone runs them, from the repo root:
+
+```bash
+npx vitest run deploy/constraints/cptaq-dryserve-compare.test.ts
+```
+
+So far they have run only locally, under Node 22 (v22.22.1) and vitest 4.0.18, while the repo requires
+`engines.node >=26` and vitest `^4.1.12`: their result on the required versions is `unverified`. Before a GO,
+run them under Node >=26 after `npm ci --ignore-scripts`, and store the output, with `node --version` and the
+commit sha, next to the dry-serve evidence.
+
+### Phase A: offline comparison
+
+Prerequisites, from the repo root: `npm ci --ignore-scripts`, then
+`npm run build --workspace @sentropic/geo-core --workspace @sentropic/geo`. S3 credentials are read from
+`S3_ENV_FILE`, as for the render. `$W` is a new directory owned by uid 1000. Run one command at a time.
+
+```bash
+mkdir -p "$W/in" "$W/old" "$W/new"
+OLD=ghcr.io/rhanka/geo-api@sha256:8e572cb5e16a04509738b71a2019d141958cd20ed2c704a7bb0bf3ff5e0bc827
+NEW=ghcr.io/rhanka/geo-fetch@sha256:0ce3b62e7b99362c86441955c77819efc35625c1e2c8e6e4778f1f1153a6145e
+
+# A1. Render the Phase B Job; stderr prints the raw-cas-key
+S3_BUCKET=sentropic-geo-preprod npx tsx deploy/constraints/render-cptaq-serve.ts deploy/constraints/cptaq-dryserve-job.yaml > "$W/dryserve.yaml"
+# A2. Sample: the preprod CAS raw, never the CPTAQ site
+S3_BUCKET=sentropic-geo-preprod npx tsx deploy/constraints/cptaq-dryserve-compare.ts sample --key <raw-cas-key> --out "$W/in/archive.zip"
+# A3. Images
+flock ~/.kiri/fleet.lock timeout 30m docker pull "$OLD"
+flock ~/.kiri/fleet.lock timeout 30m docker pull "$NEW"
+```
+
+Run A4 to A7 with `IMG=$OLD D=old`, then again with `IMG=$NEW D=new`:
+
+```bash
+# A4. GDAL version
+flock ~/.kiri/fleet.lock timeout 30m docker run --rm --network none --entrypoint ogrinfo "$IMG" --version > "$W/$D/version.txt"
+# A5. Layer list
+flock ~/.kiri/fleet.lock timeout 30m docker run --rm --network none --read-only --user 1000:1000 -v "$W/in:/in:ro" --entrypoint ogrinfo "$IMG" -ro -so /vsizip//in/archive.zip > "$W/$D/layers.txt"
+# A6. Layer and CRS
+flock ~/.kiri/fleet.lock timeout 30m docker run --rm --network none --read-only --user 1000:1000 -v "$W/in:/in:ro" --entrypoint ogrinfo "$IMG" -ro -so /vsizip//in/archive.zip zone_agricole_s > "$W/$D/layer.txt"
+# A7. Same arguments as buildOgr2OgrArgs in CPTAQ mode
+flock ~/.kiri/fleet.lock timeout 30m docker run --rm --network none --read-only --user 1000:1000 -v "$W/in:/in:ro" -v "$W/$D:/out" --entrypoint ogr2ogr "$IMG" -f GeoJSON -t_srs EPSG:4326 -lco RFC7946=YES /out/out.geojson /vsizip//in/archive.zip zone_agricole_s
+```
+
+```bash
+diff -u "$W/old/layers.txt" "$W/new/layers.txt"
+diff -u "$W/old/layer.txt" "$W/new/layer.txt"
+npx tsx deploy/constraints/cptaq-dryserve-compare.ts compare --old "$W/old" --new "$W/new" > "$W/compare.json"
+```
+
+`compare` replays the captured files through the production parsers (`extractCptaqLayer`), then compares
+canonical JSON. For the measured capture, expect 1446 features, 510 of them agricole.
+
+| Exit | Verdict | Findings |
+|---|---|---|
+| 0 | `identical` / `neutral` | GeoJSON formatting, GeoJSON members the runner never reads, unparsed `ogrinfo` text |
+| 2 | `to-decide` | only `source_crs_wkt` differs and it still designates EPSG:4269 |
+| 1 | `blocking` | `constraint_ref`, feature count, attributes, geometry or layer type, a WKT that no longer designates EPSG:4269, parser failure, captured file missing or unreadable, same GDAL version on both sides, any difference the plan does not list |
+| 3 | none, no report | invalid usage of either subcommand; any `sample` failure (bucket other than preprod, key outside the CPTAQ CAS, sha256 mismatch, S3 read error, output file that already exists or cannot be written) |
+
+The Bash hook of this repo refuses commands starting with `flock` or `diff`: an agent needs a committed
+script for those lines, a human can run them as they are.
+
+### Phase B: dry-serve in the cluster
+
+`cptaq-dryserve-job.yaml` runs both images one after the other in one pod, without `--publish`. Avoid any
+`geo-api` rollout meanwhile: the preprod CPU quota would refuse it.
+
+```bash
+node scripts/k8s-tenant.mjs get secret geo-s3-credentials
+node scripts/k8s-tenant.mjs apply --dry-run=server -f "$W/dryserve.yaml"
+node scripts/k8s-tenant.mjs apply -f "$W/dryserve.yaml"
+# As a tracked background task:
+node scripts/k8s-tenant.mjs wait --for=condition=complete --timeout=1800s job/cptaq-dryserve-<slug>
+node scripts/k8s-tenant.mjs logs job/cptaq-dryserve-<slug> -c ancienne > "$W/old/summary.json"
+node scripts/k8s-tenant.mjs logs job/cptaq-dryserve-<slug> -c nouvelle > "$W/new/summary.json"
+diff -u "$W/old/summary.json" "$W/new/summary.json"
+```
+
+Expect `dry_run: true`, `publication_object_count: 28`, 4 collections and an empty diff.
+
+### GO / NO-GO
+
+- **GO** when all hold: the freeze is lifted; the witness passes (the `snapshot_sha256` of the current
+  image equal those of the 4 served `ca-qc-constraints-<slug>.latest.json`); both containers exit 0;
+  layer, type and CRS are read by the production parsers; the 4 `snapshot_sha256` are identical between
+  images; nothing changed under `normalized/ca-qc-constraints/`; the evidence is stored off the
+  workstation, the PR is reviewed and CI is green; the harness tests, which CI does not run, passed in a
+  manual run under Node >=26 whose output is stored with the evidence.
+- **Conditional GO, owner decision**: only `source_crs_wkt` differs and still designates EPSG:4269.
+- **NO-GO**: any `constraint_ref`, type, attribute or feature count change; an image the cluster cannot
+  pull; a witness failure without an explanation.
+
+A dry-serve covers one raw only: a later capture can still trigger a geometry repair on another polygon.
+
 ## Runtime flow (k8s)
 
 `render-cptaq-serve.ts` → `kubectl apply --dry-run=server` → **in-image smoke** → `apply` → watch →

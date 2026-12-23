@@ -1,0 +1,55 @@
+# CPTAQ dry-serve, Phase B: the same cptaq-runner in the current image, then in the candidate image,
+# on the same proof-bound raw. Procedure and GO/NO-GO: deploy/constraints/README.md.
+#
+# NO S3 WRITE: neither container passes `--publish`, and the runner is a dry run without it. Both only
+# read S3 and print a JSON summary (dry_run: true, 4 snapshot_sha256) to compare.
+#
+# The init container runs to completion before the main one starts, so the pod never needs more than one
+# container's resources (geo-preprod quota). A failure of the current image stops the Job there: without
+# the witness there is nothing to compare against.
+#
+# Rendered by render-cptaq-serve.ts, which takes this file as its argument and fills the placeholders
+# from the latest proof-bound capture.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: cptaq-dryserve-REPLACE_JOB_SLUG
+  namespace: geo-preprod
+  annotations: { geo.sentropic/run-id: "REPLACE_RUN_ID" }
+  labels: { app.kubernetes.io/component: constraints-serve, geo.stage: s9-cptaq-dryserve, geo.run: "REPLACE_JOB_SLUG" }
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 1800
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels: { app.kubernetes.io/component: constraints-serve, geo.stage: s9-cptaq-dryserve, geo.run: "REPLACE_JOB_SLUG" }
+    spec:
+      restartPolicy: Never
+      # Both images set a numeric USER (1000, then 65532); fsGroup lets each of them write the shared /tmp.
+      securityContext: { runAsNonRoot: true, fsGroup: 65532, seccompProfile: { type: RuntimeDefault } }
+      volumes: [ { name: tmp, emptyDir: { sizeLimit: 2Gi } } ]
+      initContainers:
+      # Witness: the image cptaq-serve-job.yaml pins today (GDAL 3.6.2, node 22).
+      - name: ancienne
+        image: ghcr.io/rhanka/geo-api@sha256:8e572cb5e16a04509738b71a2019d141958cd20ed2c704a7bb0bf3ff5e0bc827
+        command: ["node","packages/geo/dist/constraints/cptaq-runner.js"]
+        args: ["--raw-cas-key","REPLACE_RAW_KEY","--capture-manifest-key","REPLACE_MANIFEST_KEY"]
+        env: &env
+          - { name: S3_BUCKET, value: "sentropic-geo-preprod" }
+          - { name: NODE_OPTIONS, value: "--max-old-space-size=2560" }
+        envFrom: &from [ { secretRef: { name: geo-s3-credentials } } ]   # ref only, no values
+        resources: &res { requests: { cpu: "250m", memory: "512Mi" }, limits: { cpu: "1", memory: "3Gi" } }
+        securityContext: &sc { allowPrivilegeEscalation: false, capabilities: { drop: ["ALL"] } }
+        volumeMounts: &vm [ { name: tmp, mountPath: /tmp } ]
+      containers:
+      # Candidate: geo-fetch v0.6.6 on base/geo-gdal (GDAL 3.13, node 26), same digest as deploy/k8s/job-fetch.yaml.
+      - name: nouvelle
+        image: ghcr.io/rhanka/geo-fetch@sha256:0ce3b62e7b99362c86441955c77819efc35625c1e2c8e6e4778f1f1153a6145e
+        command: ["node","packages/geo/dist/constraints/cptaq-runner.js"]
+        args: ["--raw-cas-key","REPLACE_RAW_KEY","--capture-manifest-key","REPLACE_MANIFEST_KEY"]
+        env: *env
+        envFrom: *from
+        resources: *res
+        securityContext: *sc
+        volumeMounts: *vm
