@@ -401,8 +401,16 @@ export function adaptSerializedLot2Extraction(
       );
     }
   }
-  if (observationCodes.some((codes) => codes.length !== variants.length)) {
-    throw new Error(`Lot 2 header multiplicity does not match variant count for ${zoneCode}`);
+  // Printed header multiplicity may fall below the variant count when Lot 2
+  // restored a column whose header cell is printed blank (C-26 `i2`); the
+  // two independent reads must still agree on the printed multiplicity.
+  if (observationCodes[0]!.length !== observationCodes[1]!.length) {
+    throw new Error(
+      `Lot 2 header observations disagree on printed multiplicity for ${zoneCode}`,
+    );
+  }
+  if (observationCodes[0]!.length > variants.length) {
+    throw new Error(`Lot 2 header multiplicity exceeds variant count for ${zoneCode}`);
   }
 
   return {
@@ -1073,6 +1081,15 @@ function intersectOrdered(values: string[][]): string[] {
   return values[0]!.filter((value) => rest.every((set) => set.has(value)));
 }
 
+/** Semantic value of a norm cell for the mono-row preview: bbox and scope are provenance, not value. */
+function previewValueKey(value: JsonValue): string {
+  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+    const { bbox: _bbox, scope: _scope, ...semantic } = value;
+    return canonicalJson(semantic);
+  }
+  return canonicalJson(value);
+}
+
 export function conservativePreview(
   record: ZonePdfSourceRecord,
   extraction: ZoneVariantExtraction,
@@ -1082,8 +1099,8 @@ export function conservativePreview(
   const conflictingFields: string[] = [];
   for (const field of fieldNames) {
     const values = extraction.variants.map((variant) => variant.fields[field] ?? null);
-    const first = canonicalJson(values[0] ?? null);
-    if (values.every((value) => canonicalJson(value) === first)) fields[field] = values[0] ?? null;
+    const first = previewValueKey(values[0] ?? null);
+    if (values.every((value) => previewValueKey(value) === first)) fields[field] = values[0] ?? null;
     else {
       fields[field] = null;
       conflictingFields.push(field);
