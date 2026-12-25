@@ -65,7 +65,11 @@ export interface NativePageVerification {
   method: string;
   rawZoneCodes: readonly string[];
   authorizedUsagesByColumn: ReadonlyArray<ReadonlyArray<string>>;
-  /** Norm rows independently observed as one physical cell spanning all columns. */
+  /**
+   * Norm rows independently observed as one printed value centered on the
+   * whole column span (geometric proof of a merged cell). A lone value
+   * printed inside one column is never declared merged.
+   */
   mergedNormKeys: readonly VariantNormKey[];
 }
 
@@ -103,6 +107,8 @@ export type ZoneVariantNorms = Partial<Record<VariantNormKey, VariantNormCell>>;
 
 export interface ZoneVariant {
   column_index: number;
+  /** 1-based ordinal of the grid page this variant was printed on (D5 continuation). */
+  page: number;
   bbox: NativeBBox;
   usages: SaintAmableUsageCode[];
   structures: StructureLabel[];
@@ -116,7 +122,10 @@ export interface ZoneVariantExtraction {
   source_url: string;
   source_sha256: string;
   snapshot: string;
+  /** 1-based ordinal of the first grid page (the document always starts at 1). */
   page: number;
+  /** Number of grid pages the variants were collected across (D3 bounded continuation). */
+  page_count: number;
   header_observations: [
     { method: string; raw_zone_codes: string[] },
     { method: string; raw_zone_codes: string[] },
@@ -148,7 +157,8 @@ export type ZoneVariantExtractionErrorCode =
   | "invalid-usage-code"
   | "usage-marker-mismatch"
   | "norm-merge-mismatch"
-  | "norm-conflict";
+  | "norm-conflict"
+  | "irregular-header-spacing";
 
 export class ZoneVariantExtractionError extends Error {
   readonly code: ZoneVariantExtractionErrorCode;
@@ -217,45 +227,62 @@ function assertNativeTextPageGeometry(page: NativeTextPage): void {
   }
 }
 
-/** Parse Poppler `pdftohtml -i -xml -stdout` into its native positioned spans. */
+/**
+ * Parse every page of Poppler `pdftohtml -i -xml -stdout` into native
+ * positioned spans, in document order. A bounded multi-page grid (D3/D5)
+ * yields one entry per printed page; callers assign 1-based ordinals.
+ */
+export function nativeTextPagesFromPdftohtmlXml(
+  xml: string,
+  method: string,
+): NativeTextPage[] {
+  const pages = Array.from(xml.matchAll(/<page\b([^>]*)>([\s\S]*?)<\/page>/gi));
+  if (pages.length === 0) {
+    fail("invalid-native-page", "pdftohtml input contains no page");
+  }
+  return pages.map((pageMatch) => {
+    const attrs = pageMatch[1]!;
+    const pageBody = pageMatch[2]!;
+    const page = numberAttr(attrs, "number");
+    const width = numberAttr(attrs, "width");
+    const height = numberAttr(attrs, "height");
+    const items: NativeTextItem[] = [];
+    const textRe = /<text\b([^>]*)>([\s\S]*?)<\/text>/gi;
+    let match: RegExpExecArray | null;
+    while ((match = textRe.exec(pageBody)) !== null) {
+      const itemAttrs = match[1];
+      const body = match[2];
+      if (itemAttrs === undefined || body === undefined) continue;
+      const x0 = numberAttr(itemAttrs, "left");
+      const y0 = numberAttr(itemAttrs, "top");
+      const itemWidth = numberAttr(itemAttrs, "width");
+      const itemHeight = numberAttr(itemAttrs, "height");
+      const text = decodeXmlText(body).replace(/\s+/g, " ").trim();
+      if (!text) continue;
+      items.push({
+        text,
+        bbox: { x0, y0, x1: x0 + itemWidth, y1: y0 + itemHeight },
+      });
+    }
+    const nativePage = { method, page, width, height, items };
+    assertNativeTextPageGeometry(nativePage);
+    return nativePage;
+  });
+}
+
+/** Parse Poppler `pdftohtml -i -xml -stdout` into its single native page. */
 export function nativeTextPageFromPdftohtmlXml(
   xml: string,
   method: string,
 ): NativeTextPage {
-  const pages = Array.from(xml.matchAll(/<page\b([^>]*)>([\s\S]*?)<\/page>/gi));
+  const pages = nativeTextPagesFromPdftohtmlXml(xml, method);
   if (pages.length !== 1) {
     fail(
       "invalid-native-page",
       `pdftohtml input must contain exactly one page; found ${pages.length}`,
     );
   }
-  const pageMatch = pages[0]!;
-  const attrs = pageMatch[1]!;
-  const pageBody = pageMatch[2]!;
-  const page = numberAttr(attrs, "number");
-  const width = numberAttr(attrs, "width");
-  const height = numberAttr(attrs, "height");
-  const items: NativeTextItem[] = [];
-  const textRe = /<text\b([^>]*)>([\s\S]*?)<\/text>/gi;
-  let match: RegExpExecArray | null;
-  while ((match = textRe.exec(pageBody)) !== null) {
-    const itemAttrs = match[1];
-    const body = match[2];
-    if (itemAttrs === undefined || body === undefined) continue;
-    const x0 = numberAttr(itemAttrs, "left");
-    const y0 = numberAttr(itemAttrs, "top");
-    const itemWidth = numberAttr(itemAttrs, "width");
-    const itemHeight = numberAttr(itemAttrs, "height");
-    const text = decodeXmlText(body).replace(/\s+/g, " ").trim();
-    if (!text) continue;
-    items.push({
-      text,
-      bbox: { x0, y0, x1: x0 + itemWidth, y1: y0 + itemHeight },
-    });
-  }
-  const nativePage = { method, page, width, height, items };
-  assertNativeTextPageGeometry(nativePage);
-  return nativePage;
+  return pages[0]!;
 }
 
 const EXPECTED_ZONE_RE = /^[A-Z][A-Z0-9]{0,3}-\d{1,3}$/;
@@ -387,6 +414,61 @@ function bboxUnion(tokens: readonly PositionedToken[]): NativeBBox {
   };
 }
 
+function medianValue(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+}
+
+/**
+ * Header centers with unheaded columns restored. A regulatory column whose
+ * header cell is printed blank (C-26: the `i2` column) leaves a gap of
+ * exactly twice the regular header pitch, while every row still prints its
+ * value/marker centered on the missing column. Insert that center instead
+ * of widening the neighbouring column and concatenating two variants'
+ * values. Any other irregular spacing fails closed.
+ */
+function augmentedHeaderCenters(centers: readonly number[]): number[] {
+  if (centers.length < 3) return [...centers];
+  const gaps = centers.slice(1).map((center, index) => center - centers[index]!);
+  const pitch = medianValue(gaps);
+  if (!Number.isFinite(pitch) || pitch <= 0) {
+    fail("irregular-header-spacing", "zone header centers do not define a positive pitch");
+  }
+  const augmented: number[] = [centers[0]!];
+  for (const [index, gap] of gaps.entries()) {
+    const ratio = gap / pitch;
+    if (ratio >= 1.75 && ratio <= 2.25) {
+      augmented.push(centers[index]! + gap / 2);
+    } else if (ratio < 0.6 || ratio > 1.4) {
+      fail(
+        "irregular-header-spacing",
+        `header gap ${index} is ${ratio.toFixed(2)}x the regular pitch ${pitch.toFixed(1)}; ` +
+          "refusing to guess column boundaries",
+      );
+    }
+    augmented.push(centers[index + 1]!);
+  }
+  return augmented;
+}
+
+/**
+ * Geometric proof of a merged norm cell: the single printed value is
+ * centered on the whole column span (within a quarter pitch of the span
+ * midpoint). With an even column count the midpoint is a boundary between
+ * the two middle columns, so a value centered there cannot belong to one
+ * column; with an odd count the midpoint coincides with the middle column
+ * center and proves nothing. A lone value centered on its own column —
+ * H-59, H-67, P-14, A1-108 — is never spread.
+ */
+function isCenteredOnSpan(cx: number, centers: readonly number[]): boolean {
+  if (centers.length < 2 || centers.length % 2 !== 0) return false;
+  const gaps = centers.slice(1).map((center, index) => center - centers[index]!);
+  const pitch = medianValue(gaps);
+  const spanMid = (centers[0]! + centers[centers.length - 1]!) / 2;
+  return Math.abs(cx - spanMid) <= pitch / 4;
+}
+
 function columnBboxes(
   headers: readonly NativeTextItem[],
   page: NativeTextPage,
@@ -412,16 +494,27 @@ function columnBboxes(
       },
     ];
   } else {
-    const boundaries: number[] = [];
-    boundaries.push(centers[0]! - (centers[1]! - centers[0]!) / 2);
-    for (let index = 0; index < centers.length - 1; index += 1) {
-      boundaries.push((centers[index]! + centers[index + 1]!) / 2);
+    const augmented = augmentedHeaderCenters(centers);
+    const entries: Array<{ cx: number; y0: number }> = [];
+    let headerIndex = 0;
+    for (const cx of augmented) {
+      if (headerIndex < headers.length && Math.abs(centers[headerIndex]! - cx) < 1e-9) {
+        entries.push({ cx, y0: headers[headerIndex]!.bbox.y0 });
+        headerIndex += 1;
+      } else {
+        entries.push({ cx, y0: entries[entries.length - 1]!.y0 });
+      }
     }
-    const last = centers.length - 1;
-    boundaries.push(centers[last]! + (centers[last]! - centers[last - 1]!) / 2);
-    columns = centers.map((_center, index) => ({
+    const boundaries: number[] = [];
+    boundaries.push(augmented[0]! - (augmented[1]! - augmented[0]!) / 2);
+    for (let index = 0; index < augmented.length - 1; index += 1) {
+      boundaries.push((augmented[index]! + augmented[index + 1]!) / 2);
+    }
+    const last = augmented.length - 1;
+    boundaries.push(augmented[last]! + (augmented[last]! - augmented[last - 1]!) / 2);
+    columns = entries.map((entry, index) => ({
       x0: boundaries[index]!,
-      y0: headers[index]!.bbox.y0,
+      y0: entry.y0,
       x1: boundaries[index + 1]!,
       y1: gridEnd,
     }));
@@ -490,23 +583,27 @@ const NORM_LABELS: readonly NormLabelSpec[] = [
     kind: "scalar",
     matches: (label) => /\blaterale totale\b/.test(label),
   },
+  // Unanchored on purpose: a vertical section header (e.g. "BÂTIMENT" printed
+  // half a row above "Avant") groups into the first row of its section and
+  // prefixes the label. "totale" stays first in this list so a totale row
+  // still wins over the plain laterale spec.
   {
     key: "marge_avant_min",
     unit: "m",
     kind: "scalar",
-    matches: (label) => /^avant\b/.test(label),
+    matches: (label) => /\bavant\b/.test(label),
   },
   {
     key: "marge_laterale_min",
     unit: "m",
     kind: "scalar",
-    matches: (label) => /^laterale\b/.test(label),
+    matches: (label) => /\blaterale\b/.test(label),
   },
   {
     key: "marge_arriere_min",
     unit: "m",
     kind: "scalar",
-    matches: (label) => /^arriere\b/.test(label),
+    matches: (label) => /\barriere\b/.test(label),
   },
   {
     key: "largeur_min",
@@ -647,6 +744,7 @@ export function parseSaintAmableZoneVariants(
     input.primary.height,
   );
   const columns = columnBboxes(headerItems, input.primary, noteDefinitionY);
+  const columnCenters = columns.map((column) => (column.x0 + column.x1) / 2);
   const firstColumnX = columns[0]!.x0;
   const tokens = tokensFromItems(input.primary.items).filter(
     (token) => token.cy > firstHeaderY && token.cy < noteDefinitionY,
@@ -671,6 +769,7 @@ export function parseSaintAmableZoneVariants(
 
   const variants: ZoneVariant[] = columns.map((bbox, column_index) => ({
     column_index,
+    page: 1,
     bbox,
     usages: [],
     structures: [],
@@ -731,6 +830,14 @@ export function parseSaintAmableZoneVariants(
         .filter((cell) => cell.raw.length > 0);
       if (present.length === 1 && variants.length > 1 && mergedNormKeys.has(norm.key)) {
         const source = present[0]!;
+        const union = bboxUnion(source.tokens);
+        if (!isCenteredOnSpan((union.x0 + union.x1) / 2, columnCenters)) {
+          fail(
+            "norm-merge-mismatch",
+            `verification declared ${norm.key} merged but the printed value is not centered ` +
+              "on the column span; refusing to spread a single-column value",
+          );
+        }
         for (const variant of variants) {
           variant.norms[norm.key] = normCell(source.raw, source.tokens, norm, "merged");
         }
@@ -800,7 +907,8 @@ export function parseSaintAmableZoneVariants(
     source_url: input.sourceUrl,
     source_sha256: input.sourceSha256,
     snapshot: input.snapshot,
-    page: input.primary.page,
+    page: 1,
+    page_count: 1,
     header_observations: [
       { method: input.primary.method, raw_zone_codes: primaryRaw },
       {
@@ -809,5 +917,284 @@ export function parseSaintAmableZoneVariants(
       },
     ],
     variants,
+  };
+}
+
+export interface ParseSaintAmableZoneVariantsMultiPageInput {
+  /** Canonical FeatureServer code. It is authority, never an extraction fallback. */
+  expectedZone: string;
+  /** One native page per printed grid page, in document order. */
+  primaryPages: NativeTextPage[];
+  /** Independent verification read for the same page ordinal. */
+  verifications: NativePageVerification[];
+  sourceUrl: string;
+  sourceSha256: string;
+  snapshot: string;
+}
+
+/**
+ * Collect variants across every page of a bounded multi-page grid (D3/D5).
+ * Each page is a complete printed grid, parsed by the single-page parser;
+ * variants keep document order with a global `column_index` and the page
+ * ordinal they were printed on. Any per-page ambiguity rejects the whole
+ * extraction — a continuation page is never silently dropped.
+ */
+export function parseSaintAmableZoneVariantsMultiPage(
+  input: ParseSaintAmableZoneVariantsMultiPageInput,
+): ZoneVariantExtraction {
+  if (input.primaryPages.length === 0 || input.verifications.length !== input.primaryPages.length) {
+    fail(
+      "invalid-native-page",
+      `multi-page parse needs one verification per page; got ${input.primaryPages.length} pages ` +
+        `and ${input.verifications.length} verifications`,
+    );
+  }
+  const primaryMethod = input.primaryPages[0]!.method;
+  const verificationMethod = input.verifications[0]!.method;
+  for (const [index, page] of input.primaryPages.entries()) {
+    if (page.method !== primaryMethod || input.verifications[index]!.method !== verificationMethod) {
+      fail(
+        "non-independent-read",
+        "multi-page inputs must use one primary method and one verification method throughout",
+      );
+    }
+  }
+
+  const variants: ZoneVariant[] = [];
+  const primaryRaw: string[] = [];
+  const verificationRaw: string[] = [];
+  const rawPresentations = new Set<string>();
+  for (const [index, page] of input.primaryPages.entries()) {
+    const parsed = parseSaintAmableZoneVariants({
+      expectedZone: input.expectedZone,
+      primary: page,
+      verification: input.verifications[index]!,
+      sourceUrl: input.sourceUrl,
+      sourceSha256: input.sourceSha256,
+      snapshot: input.snapshot,
+    });
+    const offset = variants.length;
+    for (const variant of parsed.variants) {
+      variants.push({ ...variant, column_index: offset + variant.column_index, page: index + 1 });
+    }
+    primaryRaw.push(...parsed.header_observations[0]!.raw_zone_codes);
+    verificationRaw.push(...parsed.header_observations[1]!.raw_zone_codes);
+    for (const raw of [...primaryRaw, ...verificationRaw]) rawPresentations.add(raw.trim());
+  }
+  if (rawPresentations.size !== 1) {
+    fail(
+      "normalization-collision",
+      `multiple raw headers normalize to ${input.expectedZone} across pages: ` +
+        `${[...rawPresentations].join(", ")}`,
+    );
+  }
+
+  return {
+    zone_code: input.expectedZone,
+    source_url: input.sourceUrl,
+    source_sha256: input.sourceSha256,
+    snapshot: input.snapshot,
+    page: 1,
+    page_count: input.primaryPages.length,
+    header_observations: [
+      { method: primaryMethod, raw_zone_codes: primaryRaw },
+      { method: verificationMethod, raw_zone_codes: verificationRaw },
+    ],
+    variants,
+  };
+}
+
+const BBOX_NUMERIC_TOKEN_RE = /^[+-]?\d+(?:[.,]\d+)?(?:\\[+-]?\d+(?:[.,]\d+)?)?$/;
+
+interface BboxWord {
+  text: string;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  cx: number;
+  cy: number;
+}
+
+function bboxWords(xhtml: string): BboxWord[] {
+  const words: BboxWord[] = [];
+  const wordRe = /<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)<\/word>/g;
+  for (const match of xhtml.matchAll(wordRe)) {
+    const x0 = Number(match[1]);
+    const y0 = Number(match[2]);
+    const x1 = Number(match[3]);
+    const y1 = Number(match[4]);
+    const text = decodeXmlText(match[5] ?? "").trim();
+    if (!text || ![x0, y0, x1, y1].every(Number.isFinite)) continue;
+    words.push({ text, x0, y0, x1, y1, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 });
+  }
+  return words;
+}
+
+/**
+ * Build the independent verification read from one page of `pdftotext -bbox`
+ * output (word boxes in PDF points, a different Poppler path than the
+ * `pdftohtml -xml` native read). Columns come from the printed header
+ * repetitions' centers with midpoint boundaries — the same geometric rule
+ * as the native parser, measured independently in points, so a marker
+ * printed at its cell edge lands on the same side of the boundary in both
+ * reads. A blank header cell (C-26's `i2` column) is restored from the
+ * regular pitch instead of widening its neighbour. A norm row is reported
+ * as a merged cell only when its single printed value is centered on the
+ * whole column span and no footnote token is printed in another column;
+ * a lone value centered on its own column (H-59, H-67, P-14, A1-108) is
+ * never spread. The native parser re-checks the geometry and fails closed
+ * on mismatch. This reader observes only; it never invents a code or a usage.
+ */
+export function verificationFromPdftotextBbox(
+  pageXhtml: string,
+  method: string,
+): NativePageVerification {
+  const words = bboxWords(pageXhtml);
+
+  const headerCandidates = words.filter((word) => {
+    if (!OBSERVED_ZONE_RE.test(word.text)) return false;
+    try {
+      canonicalObservedZone(word.text);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  const bands: BboxWord[][] = [];
+  for (const candidate of [...headerCandidates].sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0)) {
+    const band = bands[bands.length - 1];
+    if (band && Math.abs(band[0]!.y0 - candidate.y0) <= 2) band.push(candidate);
+    else bands.push([candidate]);
+  }
+  bands.sort((a, b) => b.length - a.length || a[0]!.y0 - b[0]!.y0);
+  const headerBand = bands[0];
+  if (!headerBand || headerBand.length === 0) {
+    fail("header-missing", "bbox read found no zone header repetition");
+  }
+  const headers = [...headerBand].sort((a, b) => a.cx - b.cx);
+  const canonicalHeaders = new Set(headers.map((word) => canonicalObservedZone(word.text)));
+  if (canonicalHeaders.size !== 1) {
+    fail(
+      "header-mismatch",
+      `bbox header band observes multiple zone codes: ${[...canonicalHeaders].join(", ")}`,
+    );
+  }
+  const rawZoneCodes = headers.map((word) => word.text);
+  const centers = headers.map((word) => word.cx);
+  const augmented = augmentedHeaderCenters(centers);
+  const boundaries = augmented.map((center, index) => {
+    if (index === 0) {
+      return augmented.length === 1
+        ? center - Math.max(18, headers[0]!.x1 - headers[0]!.x0)
+        : center - (augmented[1]! - center) / 2;
+    }
+    return (augmented[index - 1]! + center) / 2;
+  });
+  const columnOf = (cx: number): number => {
+    let column = -1;
+    for (const [index, boundary] of boundaries.entries()) {
+      if (cx >= boundary) column = index;
+    }
+    return column;
+  };
+  const headerTopY = Math.min(...headers.map((word) => word.y0));
+  const headerBottomY = Math.max(...headers.map((word) => word.y1));
+  const firstCenter = centers[0]!;
+  const firstBoundary = boundaries[0]!;
+
+  interface BboxRow {
+    cy: number;
+    words: BboxWord[];
+  }
+  const rows: BboxRow[] = [];
+  for (const word of [...words].sort((a, b) => a.cy - b.cy || a.cx - b.cx)) {
+    const row = rows[rows.length - 1];
+    if (row && Math.abs(word.cy - row.cy) <= 2.5) {
+      row.words.push(word);
+      row.cy = row.words.reduce((sum, current) => sum + current.cy, 0) / row.words.length;
+    } else {
+      rows.push({ cy: word.cy, words: [word] });
+    }
+  }
+  for (const row of rows) row.words.sort((a, b) => a.cx - b.cx);
+  const labelWords = (row: BboxRow): BboxWord[] =>
+    row.words.filter((word) => word.cx < firstBoundary);
+
+  let usageEndY = Number.POSITIVE_INFINITY;
+  for (const row of rows) {
+    if (row.cy <= headerBottomY) continue;
+    const text = fold(row.words.map((word) => word.text).join(" "));
+    if (/^usages specifiquement (?:permis|exclus)\b/.test(text)) {
+      usageEndY = row.cy;
+      break;
+    }
+  }
+  if (!Number.isFinite(usageEndY)) {
+    fail("usage-section-missing", "bbox read has no valid end boundary for the usage section");
+  }
+
+  const authorizedUsagesByColumn: string[][] = augmented.map(() => []);
+  for (const row of rows) {
+    if (row.cy <= headerBottomY || row.cy >= usageEndY) continue;
+    const usages = labelWords(row)
+      .flatMap((word) => Array.from(word.text.matchAll(/\(([a-z]\d)\)/gi)))
+      .map((match) => match[1]!.toLowerCase());
+    if (usages.length === 0) continue;
+    for (const usage of usages) {
+      if (!SAINT_AMABLE_USAGE_CODES.has(usage)) {
+        fail("invalid-usage-code", `bbox usage outside the closed vocabulary: ${usage}`);
+      }
+    }
+    for (const word of row.words) {
+      if (word.text !== "●") continue;
+      const column = columnOf(word.cx);
+      if (column >= 0) authorizedUsagesByColumn[column]!.push(...usages);
+    }
+  }
+
+  const readingOrder = [...words].sort((a, b) => a.cy - b.cy || a.cx - b.cx);
+  let noteStartY = Number.POSITIVE_INFINITY;
+  for (const [index, word] of readingOrder.entries()) {
+    if (!/^\*\d+$/.test(word.text) || word.x0 >= firstCenter) continue;
+    const next = readingOrder[index + 1];
+    if (next && next.text === ":" && Math.abs(next.cy - word.cy) <= 3) {
+      noteStartY = Math.min(noteStartY, word.cy);
+    }
+  }
+
+  const mergedCountsByKey = new Map<VariantNormKey, number[]>();
+  for (const row of rows) {
+    if (row.cy <= headerTopY || row.cy >= noteStartY) continue;
+    const foldedLabel = fold(labelWords(row).map((word) => word.text).join(" "));
+    const spec = NORM_LABELS.find((candidate) => candidate.matches(foldedLabel));
+    if (!spec) continue;
+    const inColumns = row.words.filter((word) => word.cx >= firstBoundary);
+    const numerics = inColumns.filter((word) => BBOX_NUMERIC_TOKEN_RE.test(word.text));
+    const footnotes = inColumns.filter((word) => /^\*\d+$/.test(word.text));
+    let mergedCandidate = false;
+    if (numerics.length === 1) {
+      const column = columnOf(numerics[0]!.cx);
+      mergedCandidate =
+        column >= 0 &&
+        isCenteredOnSpan(numerics[0]!.cx, augmented) &&
+        footnotes.every((footnote) => columnOf(footnote.cx) === column);
+    }
+    const counts = mergedCountsByKey.get(spec.key) ?? [];
+    counts.push(mergedCandidate ? 1 : 2);
+    mergedCountsByKey.set(spec.key, counts);
+  }
+  const mergedNormKeys: VariantNormKey[] = [];
+  if (augmented.length > 1) {
+    for (const [key, counts] of mergedCountsByKey) {
+      if (counts.every((count) => count === 1)) mergedNormKeys.push(key);
+    }
+  }
+
+  return {
+    method,
+    rawZoneCodes,
+    authorizedUsagesByColumn,
+    mergedNormKeys,
   };
 }

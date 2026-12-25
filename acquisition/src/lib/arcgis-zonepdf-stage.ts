@@ -511,6 +511,8 @@ export interface PdfIntegrityOptions {
   contentType: string | null;
   minBytes: number;
   maxBytes: number;
+  /** Bounded grid continuation (D3): a zone grid may spill onto extra pages. */
+  maxPages?: number;
 }
 
 export interface PdfIntegrity {
@@ -586,11 +588,20 @@ export function validatePdfBytes(bytes: Uint8Array, options: PdfIntegrityOptions
   }
   const text = body.toString("latin1");
   const { pageCount, pageObjectCount } = readPdfPageCount(text);
-  if (pageCount !== 1) {
-    fail("PDF_PAGE_COUNT_MISMATCH", "official zone grid must contain exactly one page", {
-      pageCount,
-      pageObjectCount,
-    });
+  const maxPages = options.maxPages ?? 1;
+  if (!Number.isSafeInteger(maxPages) || maxPages < 1) {
+    fail("INVALID_CONFIGURATION", "PDF page bound must be a positive safe integer", { maxPages });
+  }
+  if (pageCount < 1 || pageCount > maxPages) {
+    fail(
+      "PDF_PAGE_COUNT_MISMATCH",
+      `official zone grid page count ${pageCount} is outside the bounded range 1..${maxPages}`,
+      {
+        pageCount,
+        pageObjectCount,
+        maxPages,
+      },
+    );
   }
   return {
     byteLength: body.length,
@@ -720,6 +731,7 @@ export function buildZonePdfContentManifest(
   sourceT0: SourceFence,
   sourceT1: SourceFence,
   entries: readonly ZonePdfManifestEntryInput[],
+  maxPdfPages = 1,
 ): ZonePdfContentManifest {
   assertStableSourceFence(sourceT0, sourceT1);
   if (entries.length !== sourceT0.count) {
@@ -746,7 +758,11 @@ export function buildZonePdfContentManifest(
         metadataItemId: entry.itemT0.id,
       });
     }
-    if (entry.pdf.byteLength !== entry.itemT0.size || entry.pdf.pageCount !== 1) {
+    if (
+      entry.pdf.byteLength !== entry.itemT0.size ||
+      entry.pdf.pageCount < 1 ||
+      entry.pdf.pageCount > maxPdfPages
+    ) {
       fail("PDF_EVIDENCE_MISMATCH", "PDF evidence contradicts fenced item metadata", {
         code: entry.source.code,
         itemSize: entry.itemT0.size,
@@ -788,6 +804,8 @@ export interface ArcgisZonePdfSourceConfig {
   oidChunkSize: number;
   minPdfBytes: number;
   maxPdfBytes: number;
+  /** D3 bounded continuation: measured max is 2 pages (HCV-191); bound is 2x that. */
+  maxPdfPages: number;
 }
 
 export const SAINT_AMABLE_ZONEPDF_SOURCE: ArcgisZonePdfSourceConfig = {
@@ -806,6 +824,7 @@ export const SAINT_AMABLE_ZONEPDF_SOURCE: ArcgisZonePdfSourceConfig = {
   oidChunkSize: 50,
   minPdfBytes: 1_024,
   maxPdfBytes: 20 * 1024 * 1024,
+  maxPdfPages: 4,
 };
 
 function urlWithParams(base: string, params: Readonly<Record<string, string>>): string {
@@ -1062,6 +1081,7 @@ async function collectZonePdfManifestEntry(
       contentType: download.response.headers.get("content-type"),
       minBytes: config.minPdfBytes,
       maxBytes: config.maxPdfBytes,
+      maxPages: config.maxPdfPages,
     });
     const itemT1 = await readValidatedItemMetadata(fetchImpl, source, config);
     assertStableItemMetadata(itemT0, itemT1);
@@ -1101,5 +1121,5 @@ export async function collectZonePdfContentManifest(
   }
 
   const sourceT1 = await readSourceFence(fetchImpl, config);
-  return buildZonePdfContentManifest(sourceT0, sourceT1, entries);
+  return buildZonePdfContentManifest(sourceT0, sourceT1, entries, config.maxPdfPages);
 }

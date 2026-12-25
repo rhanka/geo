@@ -6,7 +6,10 @@ import {
   SAINT_AMABLE_USAGE_CODES,
   ZoneVariantExtractionError,
   nativeTextPageFromPdftohtmlXml,
+  nativeTextPagesFromPdftohtmlXml,
   parseSaintAmableZoneVariants,
+  parseSaintAmableZoneVariantsMultiPage,
+  verificationFromPdftotextBbox,
   type NativePageVerification,
   type ZoneVariantExtraction,
 } from "./grille-zone-variants.js";
@@ -22,7 +25,8 @@ interface Golden {
   fixture: string;
   expectedZone: string;
   variantCount: number;
-  heights: ReadonlyArray<readonly [number, number]>;
+  /** Printed height range per variant; null where the grid prints no value in that column. */
+  heights: ReadonlyArray<readonly [number | null, number | null]>;
   usages: ReadonlyArray<ReadonlyArray<string>>;
 }
 
@@ -31,7 +35,9 @@ const GOLDENS: Record<string, Golden> = {
     fixture: "h-59.xml",
     expectedZone: "H-59",
     variantCount: 3,
-    heights: [[1, 2], [1, 2], [1, 2]],
+    // The grid prints every norm once, centered on column 0; columns 1-2 are
+    // empty bordered cells. No spreading: only column 0 carries the values.
+    heights: [[1, 2], [null, null], [null, null]],
     usages: [["h1", "p2"], ["h1", "p2"], ["h4", "p2"]],
   },
   "CEN-181": {
@@ -89,21 +95,10 @@ function fixtureXml(name: string): string {
 
 function verification(golden: Golden): NativePageVerification {
   return {
-    method: "pdftotext-layout/independent",
+    method: "pdftotext-bbox/independent",
     rawZoneCodes: Array.from({ length: golden.variantCount }, () => golden.expectedZone),
     authorizedUsagesByColumn: golden.usages,
-    mergedNormKeys:
-      golden.expectedZone === "H-59"
-        ? [
-            "marge_avant_min",
-            "marge_laterale_min",
-            "marge_laterale_totale_min",
-            "marge_arriere_min",
-            "largeur_min",
-            "hauteur_etages",
-            "cos_max",
-          ]
-        : [],
+    mergedNormKeys: [],
   };
 }
 
@@ -129,8 +124,8 @@ describe("parseSaintAmableZoneVariants — official native-text goldens", () => 
       expect(result.variants).toHaveLength(golden.variantCount);
       expect(
         result.variants.map((variant) => [
-          variant.norms.hauteur_etages?.min,
-          variant.norms.hauteur_etages?.max,
+          variant.norms.hauteur_etages?.min ?? null,
+          variant.norms.hauteur_etages?.max ?? null,
         ]),
       ).toEqual(golden.heights);
       expect(result.variants.map((variant) => variant.usages)).toEqual(golden.usages);
@@ -193,6 +188,25 @@ describe("parseSaintAmableZoneVariants — official native-text goldens", () => 
     expect(result.variants[0]!.norms.hauteur_etages).toMatchObject({ min: 1, max: 2 });
     expect(result.variants[1]!.norms.hauteur_etages).toBeUndefined();
     expect(result.variants[2]!.norms.hauteur_etages).toBeUndefined();
+  });
+
+  it("fails closed when a verification declares a merge without centered-span proof (H-59)", () => {
+    const h59 = GOLDENS["H-59"]!;
+    expect(() =>
+      parseSaintAmableZoneVariants({
+        expectedZone: h59.expectedZone,
+        primary: nativeTextPageFromPdftohtmlXml(
+          fixtureXml(h59.fixture),
+          "pdftohtml-xml/native-bbox",
+        ),
+        verification: { ...verification(h59), mergedNormKeys: ["hauteur_etages"] },
+        ...FIXTURE_META,
+      }),
+    ).toThrowError(
+      expect.objectContaining<Partial<ZoneVariantExtractionError>>({
+        code: "norm-merge-mismatch",
+      }),
+    );
   });
 
   it("handles a mono-variant page without synthesizing extra columns", () => {
@@ -510,5 +524,372 @@ describe("parseSaintAmableZoneVariants — strict evidence gates", () => {
         code: "invalid-native-page",
       }),
     );
+  });
+
+  it("still reads the first margin row when a section header prefixes its label", () => {
+    const primary = nativeTextPageFromPdftohtmlXml(
+      fixtureXml(h59.fixture),
+      "pdftohtml-xml/native-bbox",
+    );
+    const avant = primary.items.find((item) => item.text.startsWith("Avant"))!;
+    primary.items.push({
+      text: "BÂTIMENT",
+      bbox: { x0: 10, y0: avant.bbox.y0 + 4, x1: 200, y1: avant.bbox.y1 + 4 },
+    });
+
+    const result = parseSaintAmableZoneVariants({
+      expectedZone: h59.expectedZone,
+      primary,
+      verification: verification(h59),
+      ...FIXTURE_META,
+    });
+
+    const raws = result.variants.map((variant) => variant.norms.marge_avant_min?.raw);
+    expect(raws[0]).toBe("7.5");
+    expect(raws.slice(1)).toEqual([undefined, undefined]);
+  });
+});
+
+describe("parseSaintAmableZoneVariantsMultiPage — HCV-191 continuation golden", () => {
+  const page1Usages = [
+    ["h1", "p2"],
+    ["h1", "p2"],
+    ["h2", "p2"],
+    ["h2", "p2"],
+    ["h2", "p2"],
+    ["h2", "p2"],
+  ];
+  const page2Usages = [
+    ["h2", "h3", "c2", "c4", "p2"],
+    ["h2", "h3", "c2", "c4", "p2"],
+    ["h2", "h3", "c2", "c4", "p2"],
+    ["h2", "h3", "p2"],
+  ];
+
+  function multiVerification(usages: string[][]): NativePageVerification {
+    return {
+      method: "pdftotext-bbox/independent",
+      rawZoneCodes: usages.map(() => "HCV-191"),
+      authorizedUsagesByColumn: usages,
+      mergedNormKeys: [],
+    };
+  }
+
+  function parseHcv191(): ZoneVariantExtraction {
+    return parseSaintAmableZoneVariantsMultiPage({
+      expectedZone: "HCV-191",
+      primaryPages: nativeTextPagesFromPdftohtmlXml(
+        fixtureXml("hcv-191.xml"),
+        "pdftohtml-xml/native-bbox",
+      ),
+      verifications: [multiVerification(page1Usages), multiVerification(page2Usages)],
+      ...FIXTURE_META,
+    });
+  }
+
+  it("collects 6 + 4 variants across both pages with global column indexes", () => {
+    const result = parseHcv191();
+
+    expect(result.zone_code).toBe("HCV-191");
+    expect(result.page).toBe(1);
+    expect(result.page_count).toBe(2);
+    expect(result.variants).toHaveLength(10);
+    expect(result.variants.map((variant) => variant.column_index)).toEqual([
+      0, 1, 2, 3, 4, 5, 6, 7, 8, 9,
+    ]);
+    expect(result.variants.map((variant) => variant.page)).toEqual([
+      1, 1, 1, 1, 1, 1, 2, 2, 2, 2,
+    ]);
+    expect(
+      result.header_observations.map((observation) => observation.raw_zone_codes.length),
+    ).toEqual([10, 10]);
+  });
+
+  it("preserves per-page height ranges and usage columns", () => {
+    const result = parseHcv191();
+
+    expect(
+      result.variants.map((variant) => [
+        variant.norms.hauteur_etages?.min,
+        variant.norms.hauteur_etages?.max,
+      ]),
+    ).toEqual([
+      [2, 2], [2, 2], [2, 2], [2, 2], [2, 2], [2, 2],
+      [2, 3], [2, 3], [2, 3], [2, 3],
+    ]);
+    expect(result.variants.map((variant) => variant.usages)).toEqual([
+      ...page1Usages,
+      ...page2Usages,
+    ]);
+  });
+
+  it("rejects a verification set that does not cover every page", () => {
+    expect(() =>
+      parseSaintAmableZoneVariantsMultiPage({
+        expectedZone: "HCV-191",
+        primaryPages: nativeTextPagesFromPdftohtmlXml(
+          fixtureXml("hcv-191.xml"),
+          "pdftohtml-xml/native-bbox",
+        ),
+        verifications: [multiVerification(page1Usages)],
+        ...FIXTURE_META,
+      }),
+    ).toThrowError(
+      expect.objectContaining<Partial<ZoneVariantExtractionError>>({
+        code: "invalid-native-page",
+      }),
+    );
+  });
+
+  it("rejects mixed reader methods across pages", () => {
+    const verifications = [multiVerification(page1Usages), multiVerification(page2Usages)];
+    verifications[1] = { ...verifications[1]!, method: "another-reader" };
+    expect(() =>
+      parseSaintAmableZoneVariantsMultiPage({
+        expectedZone: "HCV-191",
+        primaryPages: nativeTextPagesFromPdftohtmlXml(
+          fixtureXml("hcv-191.xml"),
+          "pdftohtml-xml/native-bbox",
+        ),
+        verifications,
+        ...FIXTURE_META,
+      }),
+    ).toThrowError(
+      expect.objectContaining<Partial<ZoneVariantExtractionError>>({
+        code: "non-independent-read",
+      }),
+    );
+  });
+});
+describe("verificationFromPdftotextBbox — independent bbox read", () => {
+  function word(x: number, y: number, text: string, width = 20, height = 6): string {
+    return `<word xMin="${x}" yMin="${y}" xMax="${x + width}" yMax="${y + height}">${text}</word>`;
+  }
+  function bboxPage(words: string[]): string {
+    return `<doc><page width="612" height="792">${words.join("")}</page></doc>`;
+  }
+  const METHOD = "pdftotext-bbox/independent";
+
+  it("reads header repetitions and usage markers by column without spreading a lone column value", () => {
+    const page = bboxPage([
+      word(400, 100, "H-59", 12),
+      word(440, 100, "H-59", 12),
+      word(480, 100, "H-59", 12),
+      word(100, 120, "Hab.", 30),
+      word(135, 120, "unifamiliale", 60),
+      word(200, 120, "(h1)", 20),
+      word(402, 120, "●", 4),
+      word(482, 120, "●", 4),
+      word(100, 135, "Hab.", 30),
+      word(200, 135, "(h2)", 20),
+      word(442, 135, "●", 4),
+      word(100, 150, "Usages", 35),
+      word(140, 150, "spécifiquement", 70),
+      word(215, 150, "permis", 30),
+      word(100, 170, "Avant", 30),
+      word(135, 170, "(m)", 15),
+      word(402, 170, "7,5", 12),
+      word(100, 185, "Latérale", 40),
+      word(145, 185, "(m)", 15),
+      word(402, 185, "2", 6),
+      word(442, 185, "2", 6),
+      word(100, 200, "*27", 18),
+      word(122, 200, ":", 4),
+    ]);
+
+    const verification = verificationFromPdftotextBbox(page, METHOD);
+
+    expect(verification.rawZoneCodes).toEqual(["H-59", "H-59", "H-59"]);
+    expect(verification.authorizedUsagesByColumn).toEqual([["h1"], ["h2"], ["h1"]]);
+    // The single Avant value is centered on column 0, not on the span: no merge.
+    expect(verification.mergedNormKeys).toEqual([]);
+  });
+
+  it("declares a merged row only when the single value is centered on the whole span", () => {
+    const page = bboxPage([
+      word(400, 100, "H-59", 12),
+      word(440, 100, "H-59", 12),
+      word(100, 120, "(h1)", 20),
+      word(402, 120, "●", 4),
+      word(442, 120, "●", 4),
+      word(100, 135, "Usages", 35),
+      word(140, 135, "spécifiquement", 70),
+      word(215, 135, "permis", 30),
+      word(100, 170, "Avant", 30),
+      word(135, 170, "(m)", 15),
+      // Header centers 406/446, span midpoint 426: value centered on the span.
+      word(420, 170, "7,5", 12),
+      word(100, 200, "*27", 18),
+      word(122, 200, ":", 4),
+    ]);
+
+    const verification = verificationFromPdftotextBbox(page, METHOD);
+
+    expect(verification.mergedNormKeys).toEqual(["marge_avant_min"]);
+  });
+
+  it("does not declare a merged cell when a footnote sits in another column (H-67)", () => {
+    const page = bboxPage([
+      word(400, 100, "H-67", 12),
+      word(440, 100, "H-67", 12),
+      word(100, 120, "(h1)", 20),
+      word(402, 120, "●", 4),
+      word(442, 120, "●", 4),
+      word(100, 135, "Usages", 35),
+      word(140, 135, "spécifiquement", 70),
+      word(215, 135, "permis", 30),
+      word(100, 170, "Latérale", 40),
+      word(145, 170, "(m)", 15),
+      word(402, 170, "1,5", 12),
+      word(442, 170, "*10", 14),
+      word(100, 200, "*10", 18),
+      word(122, 200, ":", 4),
+    ]);
+
+    const verification = verificationFromPdftotextBbox(page, METHOD);
+
+    expect(verification.mergedNormKeys).toEqual([]);
+  });
+
+  it("restores the unheaded column from the regular pitch instead of widening its neighbour (C-26 i2)", () => {
+    const page = bboxPage([
+      word(400, 100, "C-26", 12),
+      word(440, 100, "C-26", 12),
+      word(480, 100, "C-26", 12),
+      word(520, 100, "C-26", 12),
+      word(560, 100, "C-26", 12),
+      word(640, 100, "C-26", 12),
+      word(100, 120, "(i2)", 20),
+      word(604, 120, "●", 4),
+      word(603, 135, "(i1)", 20),
+      word(100, 150, "Usages", 35),
+      word(140, 150, "spécifiquement", 70),
+      word(215, 150, "permis", 30),
+    ]);
+
+    const verification = verificationFromPdftotextBbox(page, METHOD);
+
+    // 6 printed headers, one double-pitch gap: 7 columns, i2 on the restored one.
+    expect(verification.rawZoneCodes).toHaveLength(6);
+    expect(verification.authorizedUsagesByColumn).toEqual([[], [], [], [], [], ["i2"], []]);
+  });
+
+  it("fails closed when header spacing is irregular without matching a missing column", () => {
+    const page = bboxPage([
+      word(400, 100, "C-26", 12),
+      word(440, 100, "C-26", 12),
+      word(504, 100, "C-26", 12),
+      word(544, 100, "C-26", 12),
+      word(100, 120, "(h1)", 20),
+      word(100, 150, "Usages", 35),
+      word(140, 150, "spécifiquement", 70),
+      word(215, 150, "permis", 30),
+    ]);
+    expect(() => verificationFromPdftotextBbox(page, METHOD)).toThrowError(
+      expect.objectContaining<Partial<ZoneVariantExtractionError>>({
+        code: "irregular-header-spacing",
+      }),
+    );
+  });
+
+  it("rejects a page without a zone header", () => {
+    expect(() => verificationFromPdftotextBbox(bboxPage([word(100, 100, "rien")]), METHOD)).toThrowError(
+      expect.objectContaining<Partial<ZoneVariantExtractionError>>({ code: "header-missing" }),
+    );
+  });
+
+  it("rejects a page without a usage-section boundary", () => {
+    const page = bboxPage([
+      word(400, 100, "H-59", 12),
+      word(100, 120, "(h1)", 20),
+    ]);
+    expect(() => verificationFromPdftotextBbox(page, METHOD)).toThrowError(
+      expect.objectContaining<Partial<ZoneVariantExtractionError>>({
+        code: "usage-section-missing",
+      }),
+    );
+  });
+});
+
+describe("real municipal pages — no invented merged norms, no fused variants (F1/F2)", () => {
+  const METHOD = "pdftotext-bbox/independent";
+
+  function realBboxVerification(fixture: string): NativePageVerification {
+    return verificationFromPdftotextBbox(fixtureXml(fixture), METHOD);
+  }
+
+  it.each([
+    ["h-67-bbox.xml", "H-67"],
+    ["p-14-bbox.xml", "P-14"],
+    ["a1-108-bbox.xml", "A1-108"],
+    ["h-59-bbox.xml", "H-59"],
+  ])("declares no merged norm on the real %s page", (fixture, zone) => {
+    const verification = realBboxVerification(fixture);
+    expect(verification.rawZoneCodes.every((code) => code === zone)).toBe(true);
+    expect(verification.mergedNormKeys).toEqual([]);
+  });
+
+  it("keeps H-67's latérale totale in column 0 only (c6 cell is empty)", () => {
+    const result = parseSaintAmableZoneVariantsMultiPage({
+      expectedZone: "H-67",
+      primaryPages: [
+        nativeTextPageFromPdftohtmlXml(fixtureXml("h-67.xml"), "pdftohtml-xml/native-bbox"),
+      ],
+      verifications: [realBboxVerification("h-67-bbox.xml")],
+      ...FIXTURE_META,
+    });
+    expect(result.variants[0]!.norms.marge_laterale_totale_min?.raw).toBe("3,5");
+    expect(result.variants[1]!.norms.marge_laterale_totale_min).toBeUndefined();
+  });
+
+  it("crosses the two real reads on H-59: norms live in column 0 only", () => {
+    const result = parseSaintAmableZoneVariants({
+      expectedZone: "H-59",
+      primary: nativeTextPageFromPdftohtmlXml(fixtureXml("h-59.xml"), "pdftohtml-xml/native-bbox"),
+      verification: realBboxVerification("h-59-bbox.xml"),
+      ...FIXTURE_META,
+    });
+
+    expect(result.variants).toHaveLength(3);
+    expect(result.variants[0]!.norms.hauteur_etages).toMatchObject({ min: 1, max: 2 });
+    expect(result.variants[0]!.norms.cos_max).toMatchObject({ value: 0.5 });
+    for (const variant of result.variants.slice(1)) {
+      expect(variant.norms.hauteur_etages).toBeUndefined();
+      expect(variant.norms.cos_max).toBeUndefined();
+      expect(variant.norms.marge_avant_min).toBeUndefined();
+    }
+    expect(result.variants.map((variant) => variant.usages)).toEqual(GOLDENS["H-59"]!.usages);
+  });
+
+  it("restores C-26 as 8 variants: i2 alone in column 5, no concatenated values", () => {
+    const bboxVerification = realBboxVerification("c-26-bbox.xml");
+    expect(bboxVerification.rawZoneCodes).toHaveLength(7);
+    expect(bboxVerification.authorizedUsagesByColumn).toHaveLength(8);
+    expect(bboxVerification.authorizedUsagesByColumn[5]).toContain("i2");
+    expect(bboxVerification.authorizedUsagesByColumn[5]).not.toContain("h1");
+
+    const result = parseSaintAmableZoneVariants({
+      expectedZone: "C-26",
+      primary: nativeTextPageFromPdftohtmlXml(fixtureXml("c-26.xml"), "pdftohtml-xml/native-bbox"),
+      verification: bboxVerification,
+      ...FIXTURE_META,
+    });
+
+    expect(result.variants).toHaveLength(8);
+    const i2 = result.variants[5]!;
+    expect(i2.usages).toEqual(["i2"]);
+    expect(i2.norms.marge_avant_min?.raw).toBe("10,5");
+    expect(i2.norms.marge_laterale_totale_min?.raw).toBe("7,5");
+    expect(i2.norms.cos_max?.raw).toBe("0,5");
+    const h1 = result.variants[6]!;
+    expect(h1.usages).toEqual(["h1"]);
+    expect(h1.norms.marge_avant_min?.raw).toBe("7,5");
+    expect(h1.norms.marge_laterale_totale_min?.raw).toBe("3,5");
+    expect(h1.norms.cos_max).toBeUndefined();
+    for (const variant of result.variants) {
+      for (const cell of Object.values(variant.norms)) {
+        expect(cell?.raw).not.toMatch(/\d\s+\d/);
+      }
+    }
   });
 });

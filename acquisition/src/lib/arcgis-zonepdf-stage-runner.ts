@@ -78,6 +78,8 @@ export interface VariantBoundingBox {
 
 export interface ZoneVariant {
   columnIndex: number;
+  /** 1-based grid page ordinal; set for bounded multi-page extractions (D5). */
+  page?: number;
   bbox: VariantBoundingBox;
   usages: string[];
   structure: string[];
@@ -97,6 +99,8 @@ export interface ZoneVariantExtraction {
 /** Serialized contract emitted by Lot 2. Kept local to avoid a package dependency. */
 export interface SerializedLot2ZoneVariant {
   column_index: number;
+  /** 1-based grid page ordinal; required when the extraction spans pages. */
+  page?: number;
   bbox: VariantBoundingBox;
   usages: string[];
   structures: string[];
@@ -110,6 +114,8 @@ export interface SerializedLot2ZoneExtraction {
   source_sha256: string;
   snapshot: string;
   page: number;
+  /** Grid pages collected across (D3 bounded continuation); defaults to 1. */
+  page_count?: number;
   header_observations: JsonValue[];
   variants: SerializedLot2ZoneVariant[];
 }
@@ -264,7 +270,18 @@ export function adaptSerializedLot2Extraction(
   }
   const snapshot = requiredJsonString(input.snapshot, "Lot 2 snapshot");
   if (input.page !== 1) {
-    throw new Error(`Lot 2 page must equal the one-page Lot 1 evidence for ${zoneCode}`);
+    throw new Error(`Lot 2 page must equal 1 for ${zoneCode}`);
+  }
+  const pageCount = (input.page_count ?? 1) as number;
+  if (
+    !Number.isSafeInteger(pageCount) ||
+    pageCount < 1 ||
+    pageCount > SAINT_AMABLE_ZONEPDF_SOURCE.maxPdfPages
+  ) {
+    throw new Error(
+      `Lot 2 page_count ${String(input.page_count)} is outside the bounded range ` +
+        `1..${SAINT_AMABLE_ZONEPDF_SOURCE.maxPdfPages} for ${zoneCode}`,
+    );
   }
   if (!Array.isArray(input.header_observations) || input.header_observations.length !== 2) {
     throw new Error(`Lot 2 header_observations must contain two reads for ${zoneCode}`);
@@ -334,8 +351,21 @@ export function adaptSerializedLot2Extraction(
     if (footnotes.some((footnote) => !/^\*\d+$/.test(footnote))) {
       throw new Error(`Lot 2 variant ${index} contains an invalid footnote reference`);
     }
+    const variantPage = variant.page;
+    if (variantPage !== undefined) {
+      if (
+        !Number.isSafeInteger(variantPage) ||
+        (variantPage as number) < 1 ||
+        (variantPage as number) > pageCount
+      ) {
+        throw new Error(`Lot 2 variant ${index} page ${String(variantPage)} is outside 1..${pageCount} for ${zoneCode}`);
+      }
+    } else if (pageCount > 1) {
+      throw new Error(`Lot 2 variant ${index} omits its page in a ${pageCount}-page extraction for ${zoneCode}`);
+    }
     return {
       columnIndex: variant.column_index as number,
+      ...(pageCount > 1 ? { page: variantPage as number } : {}),
       bbox: mappedBbox,
       usages,
       structure: structures,
@@ -343,17 +373,44 @@ export function adaptSerializedLot2Extraction(
       fields: norms,
     };
   });
+  const previousByPage = new Map<number, ZoneVariant>();
+  let previousPage = 1;
   for (const [index, variant] of variants.entries()) {
     if (variant.columnIndex !== index) {
       throw new Error(`Lot 2 variant columns must be ordered contiguously from zero for ${zoneCode}`);
     }
-    const previous = variants[index - 1];
+    const page = variant.page ?? 1;
+    if (page < previousPage) {
+      throw new Error(`Lot 2 variant pages must be in document order for ${zoneCode}`);
+    }
+    previousPage = page;
+    const previous = previousByPage.get(page);
     if (previous && previous.bbox.x1 > variant.bbox.x0) {
-      throw new Error(`Lot 2 variant columns overlap or are out of order for ${zoneCode}`);
+      throw new Error(
+        `Lot 2 variant columns overlap or are out of order on page ${page} for ${zoneCode}`,
+      );
+    }
+    previousByPage.set(page, variant);
+  }
+  if (pageCount > 1) {
+    const coveredPages = [...previousByPage.keys()].sort((a, b) => a - b);
+    const expectedPages = Array.from({ length: pageCount }, (_value, index) => index + 1);
+    if (canonicalJson(coveredPages as unknown as JsonValue) !== canonicalJson(expectedPages as unknown as JsonValue)) {
+      throw new Error(
+        `Lot 2 variants must cover pages 1..${pageCount} for ${zoneCode}; got ${coveredPages.join(", ")}`,
+      );
     }
   }
-  if (observationCodes.some((codes) => codes.length !== variants.length)) {
-    throw new Error(`Lot 2 header multiplicity does not match variant count for ${zoneCode}`);
+  // Printed header multiplicity may fall below the variant count when Lot 2
+  // restored a column whose header cell is printed blank (C-26 `i2`); the
+  // two independent reads must still agree on the printed multiplicity.
+  if (observationCodes[0]!.length !== observationCodes[1]!.length) {
+    throw new Error(
+      `Lot 2 header observations disagree on printed multiplicity for ${zoneCode}`,
+    );
+  }
+  if (observationCodes[0]!.length > variants.length) {
+    throw new Error(`Lot 2 header multiplicity exceeds variant count for ${zoneCode}`);
   }
 
   return {
@@ -364,6 +421,7 @@ export function adaptSerializedLot2Extraction(
       source_sha256: sourceSha256,
       snapshot,
       page: input.page as number,
+      ...(pageCount > 1 ? { page_count: pageCount } : {}),
       header_observations: canonicalize(input.header_observations as JsonValue) as JsonValue[],
     },
   };
@@ -824,7 +882,9 @@ async function loadCachedPdf(
       index.itemId !== metadata.id ||
       index.itemModified !== metadata.modified ||
       index.itemSize !== metadata.size ||
-      index.pageCount !== 1 ||
+      !Number.isInteger(index.pageCount) ||
+      index.pageCount < 1 ||
+      index.pageCount > SAINT_AMABLE_ZONEPDF_SOURCE.maxPdfPages ||
       index.sha256 !== expectedPdfSha256
     ) {
       return null;
@@ -936,8 +996,15 @@ function validatePdfDownload(
   if (!download.contentType.toLowerCase().startsWith("application/pdf")) {
     throw new Error(`unexpected content type for ${record.zoneCode}`);
   }
-  if (!Number.isInteger(download.pageCount) || download.pageCount !== 1) {
-    throw new Error(`PDF page count ${download.pageCount} != 1 for ${record.zoneCode}`);
+  if (
+    !Number.isInteger(download.pageCount) ||
+    download.pageCount < 1 ||
+    download.pageCount > SAINT_AMABLE_ZONEPDF_SOURCE.maxPdfPages
+  ) {
+    throw new Error(
+      `PDF page count ${download.pageCount} is outside the bounded range ` +
+        `1..${SAINT_AMABLE_ZONEPDF_SOURCE.maxPdfPages} for ${record.zoneCode}`,
+    );
   }
   const finalMatch = download.finalUrl.match(PDF_ITEM_RE);
   const sourceDataUrlMatches =
@@ -1014,6 +1081,15 @@ function intersectOrdered(values: string[][]): string[] {
   return values[0]!.filter((value) => rest.every((set) => set.has(value)));
 }
 
+/** Semantic value of a norm cell for the mono-row preview: bbox and scope are provenance, not value. */
+function previewValueKey(value: JsonValue): string {
+  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+    const { bbox: _bbox, scope: _scope, ...semantic } = value;
+    return canonicalJson(semantic);
+  }
+  return canonicalJson(value);
+}
+
 export function conservativePreview(
   record: ZonePdfSourceRecord,
   extraction: ZoneVariantExtraction,
@@ -1023,8 +1099,8 @@ export function conservativePreview(
   const conflictingFields: string[] = [];
   for (const field of fieldNames) {
     const values = extraction.variants.map((variant) => variant.fields[field] ?? null);
-    const first = canonicalJson(values[0] ?? null);
-    if (values.every((value) => canonicalJson(value) === first)) fields[field] = values[0] ?? null;
+    const first = previewValueKey(values[0] ?? null);
+    if (values.every((value) => previewValueKey(value) === first)) fields[field] = values[0] ?? null;
     else {
       fields[field] = null;
       conflictingFields.push(field);
@@ -1457,6 +1533,14 @@ export async function runLocalZonePdfStaging(options: StageRunOptions): Promise<
         await cacheExtraction(parseCachePath, parseCacheKey, extraction);
       }
       validateExtraction(downloaded.record, extraction);
+      const declaredPageCount = extraction.provenance?.page_count;
+      const effectivePageCount = declaredPageCount === undefined ? 1 : declaredPageCount;
+      if (effectivePageCount !== downloaded.pageCount) {
+        throw new Error(
+          `extraction page count ${String(effectivePageCount)} != PDF page count ` +
+            `${downloaded.pageCount} for ${downloaded.record.zoneCode}`,
+        );
+      }
       if (
         config.visionEnabled &&
         (extraction.visionPagesUsed === undefined || extraction.visionUsd === undefined)
