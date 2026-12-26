@@ -29,10 +29,10 @@ jobs:
     # GitHub Environment: attach protection rules / required-reviewer here (owner-gated dispatch).
     environment: geo-preprod
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "26"
       - run: npm ci --ignore-scripts
       # kubeconfig — owner/infra-provisioned secret, consumed AGNOSTICALLY so TokenRequest↔OIDC can be
       # swapped without touching workflow logic. Fail-closed if absent (workflow inert until provisioned).

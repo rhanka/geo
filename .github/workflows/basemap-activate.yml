@@ -40,7 +40,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: geo-preprod # INVARIANT : gate owner (required-reviewer) + trust-condition WIF #53
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # 1. GO#1 fail-closed : ADR-0030 (flip ODbL) DOIT être 'accepted' (decisions.md) — geo-archi Q2.
       - name: assert ADR-0030=accepted (GO#1 flip ODbL — record de gouvernance owner-direct)
@@ -48,9 +48,9 @@ jobs:
           grep -qE '^## ADR-0030 .*·[[:space:]]*accepted[[:space:]]*·' docs/decisions.md \
             || { echo "::error::ADR-0030 n'est pas 'accepted' dans docs/decisions.md — GO#1 (flip ODbL, owner-direct capturé) requis AVANT activation. Fail-closed."; exit 1; }
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "26"
       - name: setup gcloud
         uses: google-github-actions/setup-gcloud@v2
       - name: WIF auth → impersonation geo-cap-executor (keyless, 0 clé SA téléchargée)

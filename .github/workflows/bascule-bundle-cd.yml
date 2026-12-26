@@ -125,7 +125,7 @@ jobs:
       NAMESPACE: geo
       BUNDLE: deploy/ci/bascule-preprod
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Guard — bundle ready (SealedSecrets sealed, no placeholder)
         run: |
@@ -320,7 +320,7 @@ jobs:
       NAMESPACE: geo
       BACKUP_DIR: deploy/ci/backup
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # The retention/manifest/upload/copy logic and the wiring must pass the selftest
       # (in-memory S3 fake, 0 network) before anything is applied.
