@@ -43,9 +43,18 @@ spec:
         securityContext: &sc { allowPrivilegeEscalation: false, capabilities: { drop: ["ALL"] } }
         volumeMounts: &vm [ { name: tmp, mountPath: /tmp } ]
       containers:
-      # Candidate: geo-fetch v0.6.6 on base/geo-gdal (GDAL 3.13, node 26), same digest as deploy/k8s/job-fetch.yaml.
+      # Candidate BLOCKED by Phase A (evidence/phase-a-fix/RAPPORT-FIN.md): geo-fetch v0.6.6
+      # (GDAL 3.13.4) reassembles shapefile polygon parts (ring splits at pinch vertices,
+      # ring rotation/reordering, junction-point removal, Polygon->MultiPolygon promotion),
+      # which changes constraint_ref on 5 served features. No ogr2ogr flag or GDAL config
+      # restores the GDAL 3.6.2 verbatim part assembly (tested: RFC7946 off,
+      # OGR_ORGANIZE_POLYGONS DEFAULT/ONLY_CCW/SKIP, open options, GeoJSON lco list).
+      # Until geo-fetch is rebuilt on GDAL 3.6.2, the only image that reproduces the served
+      # refs is the current geo-api pin (GDAL 3.6.2, node 22), so the candidate is pinned
+      # to it: this validates the runner, not an image change. Replace this digest with the
+      # geo-fetch digest rebuilt on GDAL 3.6.2 when it exists, then re-run Phase A.
       - name: nouvelle
-        image: ghcr.io/rhanka/geo-fetch@sha256:0ce3b62e7b99362c86441955c77819efc35625c1e2c8e6e4778f1f1153a6145e
+        image: ghcr.io/rhanka/geo-api@sha256:8e572cb5e16a04509738b71a2019d141958cd20ed2c704a7bb0bf3ff5e0bc827
         command: ["node","packages/geo/dist/constraints/cptaq-runner.js"]
         args: ["--raw-cas-key","REPLACE_RAW_KEY","--capture-manifest-key","REPLACE_MANIFEST_KEY"]
         env: *env

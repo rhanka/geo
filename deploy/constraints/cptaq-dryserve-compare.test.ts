@@ -99,6 +99,15 @@ async function compareWith(
   return buildReport(await side(capture()), await side(capture({ version: NEW_VERSION, ...overrides })));
 }
 
+/** Compare two explicit GeoJSON payloads (old side keeps the 3.6.2 version string). Used to pin the
+ * drift classes diagnosed on the real Phase A captures (GDAL 3.13.4 reader repairs). */
+async function compareSides(before: unknown, after: unknown): Promise<CompareReport> {
+  return buildReport(
+    await side(capture({ geojson: before })),
+    await side(capture({ version: NEW_VERSION, geojson: after })),
+  );
+}
+
 const classes = (report: CompareReport): string[] =>
   report.findings.map((item) => `${item.class}:${item.code}`);
 
@@ -236,6 +245,111 @@ describe("drift classification", () => {
     expect(classes(await compareWith({ geojson }))).toEqual(["blocking:geometry-unclassified"]);
   });
 
+  // Phase A diagnosed drift classes (GDAL 3.13.4 shapefile reader repairs rings that
+  // GDAL 3.6.2 read verbatim): pinned here so the compare never goes blind on them.
+  it("a served ring loses a consecutive duplicate vertex (reader repair): blocking constraint-ref, structure differs", async () => {
+    const before = source();
+    const ring = before.features[0]!.geometry.coordinates[0]!;
+    ring.splice(2, 0, [...ring[1]!]); // GDAL 3.6.2 kept consecutive duplicates
+    const after = source(); // GDAL 3.13.4 reader removed the duplicate
+    const report = await compareSides(before, after);
+    expect(classes(report)).toEqual(["blocking:constraint-ref"]);
+    expect(report.findings[0]!.details).toMatchObject({
+      added: 1,
+      lost: 1,
+      changed_features: 1,
+      changed_sample: [{ feature_index: 0, max_delta_degrees: "vertex structure differs" }],
+    });
+  });
+
+  it("a served ring is split into two rings (reader repair at a self-intersection): blocking constraint-ref", async () => {
+    const before = source();
+    const after = source();
+    const [A, B, C, D] = before.features[0]!.geometry.coordinates[0]!;
+    after.features[0]!.geometry = {
+      type: "Polygon",
+      coordinates: [
+        [A!, B!, C!, A!],
+        [A!, C!, D!, A!],
+      ],
+    };
+    const report = await compareSides(before, after);
+    expect(classes(report)).toEqual(["blocking:constraint-ref"]);
+    expect(report.findings[0]!.details).toMatchObject({
+      changed_sample: [{ feature_index: 0, max_delta_degrees: "vertex structure differs" }],
+    });
+  });
+
+  it("an unserved feature rewrapped as a single-member MultiPolygon (reader repair): blocking geometry-type + geometry-unclassified", async () => {
+    const before = source();
+    const after = source() as FeatureCollection;
+    const polygon = after.features[1]!.geometry as Polygon; // "Zone non agricole", not served
+    after.features[1]!.geometry = { type: "MultiPolygon", coordinates: [polygon.coordinates] };
+    const report = await compareSides(before, after);
+    // Same signature as Phase A features 245/380: type change on a feature whose ref is null on
+    // both sides, so the geometry drift is unclassified and blocking by default.
+    expect(classes(report)).toEqual(["blocking:geometry-type", "blocking:geometry-unclassified"]);
+    expect(report.findings[1]!.details).toMatchObject({
+      count: 1,
+      changed_sample: [{ feature_index: 1, old_ref: null, new_ref: null, max_delta_degrees: "vertex structure differs" }],
+    });
+  });
+
+  it("a served exterior ring is rotated to a new start vertex (reader repair): blocking constraint-ref", async () => {
+    const before = source();
+    const [A, B, C, D] = before.features[0]!.geometry.coordinates[0]!;
+    const after = source();
+    after.features[0]!.geometry = { type: "Polygon", coordinates: [[B!, C!, D!, A!, B!]] };
+    const report = await compareSides(before, after);
+    expect(classes(report)).toEqual(["blocking:constraint-ref"]);
+    expect(report.findings[0]!.details).toMatchObject({
+      changed_features: 1,
+      changed_sample: [{ feature_index: 0, max_delta_degrees: 4 }],
+    });
+  });
+
+  it("a served exterior visiting a pinch vertex twice is split and rotated (reader repair): blocking constraint-ref", async () => {
+    const S = [-75, 44.5], A = [-74, 44.5], P = [-73, 45], B = [-73.5, 45.5], C = [-73, 46], D = [-74, 46];
+    const before = source();
+    before.features[0]!.geometry = { type: "Polygon", coordinates: [[S, A, P, B, C, P, D, S]] };
+    const after = source();
+    after.features[0]!.geometry = { type: "Polygon", coordinates: [[P, D, S, A, P], [P, B, C, P]] };
+    const report = await compareSides(before, after);
+    expect(classes(report)).toEqual(["blocking:constraint-ref"]);
+    expect(report.findings[0]!.details).toMatchObject({
+      changed_sample: [{ feature_index: 0, max_delta_degrees: "vertex structure differs" }],
+    });
+  });
+
+  it("rings of an unserved feature are reordered (reader repair): blocking geometry-unclassified", async () => {
+    const ext = square(-70, 47, -69, 48).coordinates[0]!;
+    const hole1 = square(-69.8, 47.2, -69.6, 47.4).coordinates[0]!;
+    const hole2 = square(-69.4, 47.5, -69.2, 47.8).coordinates[0]!;
+    const before = source();
+    before.features[1]!.geometry = { type: "Polygon", coordinates: [ext, hole1, hole2] };
+    const after = source();
+    after.features[1]!.geometry = { type: "Polygon", coordinates: [ext, hole2, hole1] };
+    const report = await compareSides(before, after);
+    expect(classes(report)).toEqual(["blocking:geometry-unclassified"]);
+    expect(report.findings[0]!.details).toMatchObject({
+      count: 1,
+      changed_sample: [{ feature_index: 1, old_ref: null, new_ref: null, max_delta_degrees: 0.4 }],
+    });
+  });
+
+  it("a served feature gains a split-off tiny loop as a second MultiPolygon member (reader repair): blocking geometry-type + constraint-ref", async () => {
+    const ext = square(-75, 44.5, -71, 46).coordinates[0]!;
+    const hole = square(-74, 45, -72, 45.5).coordinates[0]!;
+    const before = source();
+    before.features[0]!.geometry = { type: "Polygon", coordinates: [ext, hole] };
+    const after = source() as FeatureCollection;
+    const tiny = [ext[0]!, [-74.9, 44.6], [-74.8, 44.6], ext[0]!];
+    after.features[0]!.geometry = { type: "MultiPolygon", coordinates: [[ext, hole], [tiny]] };
+    const report = await compareSides(before, after);
+    expect(classes(report)).toEqual(["blocking:geometry-type", "blocking:constraint-ref"]);
+    expect(report.findings[0]!.details).toMatchObject({ count: 1, feature_indexes: [0] });
+  });
+
   it("layer geometry type changed: blocking", async () => {
     const report = await compareWith({ layersText: `1: ${CPTAQ_LAYER} (Multi Polygon)\n` });
     expect(classes(report)).toEqual(["blocking:layers", "neutral:ogrinfo-text"]);
@@ -348,8 +462,15 @@ describe("files and CLI", () => {
 describe("process exit codes", () => {
   const TIMEOUT_MS = 30_000;
   let work: string;
-  beforeEach(async () => { work = await mkdtemp(join(tmpdir(), "cptaq-dryserve-cli-")); });
-  afterEach(async () => { await rm(work, { recursive: true, force: true }); });
+  let tsxCache: string;
+  beforeEach(async () => {
+    work = await mkdtemp(join(tmpdir(), "cptaq-dryserve-cli-"));
+    tsxCache = await mkdtemp(join(tmpdir(), "cptaq-dryserve-tsx-"));
+  });
+  afterEach(async () => {
+    await rm(work, { recursive: true, force: true });
+    await rm(tsxCache, { recursive: true, force: true });
+  });
 
   /** Run the CLI in its own process. The environment is replaced, not extended: without any S3 credential,
    * a regression that reached the S3 client would fail there instead of making a network call. */
@@ -360,7 +481,9 @@ describe("process exit codes", () => {
     return new Promise((resolve) => {
       execFile(process.execPath, ["--import", "tsx", script, ...args], {
         cwd: fileURLToPath(new URL("../../", import.meta.url)),
-        env: { PATH: process.env["PATH"] ?? "", S3_ENV_FILE: join(work, "no-credentials.env"), ...env },
+        // TMPDIR points at a dedicated cache dir: tsx needs a writable cache dir, and /tmp may
+        // be read-only. It carries no credential, so the replaced-env isolation above is preserved.
+        env: { PATH: process.env["PATH"] ?? "", S3_ENV_FILE: join(work, "no-credentials.env"), TMPDIR: tsxCache, ...env },
         timeout: TIMEOUT_MS - 5_000,
       }, (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr }));
     });
@@ -419,7 +542,11 @@ describe("cptaq-dryserve-job.yaml", () => {
     const { name: newName, image: newImage, ...newRest } = pod.containers[0];
     expect([oldName, newName]).toEqual(["ancienne", "nouvelle"]);
     expect(oldImage).toMatch(/^ghcr\.io\/rhanka\/geo-api@sha256:[0-9a-f]{64}$/);
-    expect(newImage).toMatch(/^ghcr\.io\/rhanka\/geo-fetch@sha256:[0-9a-f]{64}$/);
+    // Phase A verdict: the geo-fetch candidate (GDAL 3.13.4) reassembles shapefile polygons
+    // and changes constraint_refs, so the candidate stays pinned to the GDAL 3.6.2 image
+    // until geo-fetch is rebuilt on GDAL 3.6.2 (see the job yaml comment and
+    // evidence/phase-a-fix/RAPPORT-FIN.md). Pin that contract here.
+    expect(newImage).toBe(oldImage);
     // Everything but the image is identical, and neither side can publish.
     expect(newRest).toEqual(oldRest);
     expect(newRest.command).toEqual(["node", "packages/geo/dist/constraints/cptaq-runner.js"]);

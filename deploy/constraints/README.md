@@ -39,6 +39,15 @@ identifier. The dry-serve runs the current image (`geo-api@sha256:8e572cb5…`) 
 Source of this procedure: the `geo-constraints-design` plan, Track item `01MAG1Z2VBK6421E9A5TKH5PH6`,
 sections 3 (procedure), 4 (manifest diff, separate PR) and 5 (GO/NO-GO, rollback).
 
+> **Phase A verdict (1446-feature preprod sample): NO-GO for the `geo-fetch` digest.**
+> GDAL 3.13.4's shapefile reader reassembles polygon parts (ring splits at pinch vertices,
+> ring rotation/reordering, junction-point removal, Polygon → MultiPolygon) where GDAL 3.6.2
+> read parts verbatim, changing `constraint_ref` on 5 served features. No `ogr2ogr` flag or
+> GDAL config restores the 3.6.2 assembly. The candidate container in
+> `cptaq-dryserve-job.yaml` therefore stays pinned to the GDAL 3.6.2 `geo-api` image until
+> `geo-fetch` is rebuilt on GDAL 3.6.2. Diagnosis per drift class, tested flags and limits:
+> `evidence/phase-a-fix/RAPPORT-FIN.md`.
+
 **Before starting**: the freeze is lifted, the owner accepts a temporary copy of the raw on the
 workstation (otherwise run Phase B only), and `geo-s3-credentials` exists in `geo-preprod`.
 
