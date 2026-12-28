@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { summarizePvGraphifySemantic } from "./pv-graphify-semantic-summary.js";
+import { summarizePvEngramSemantic } from "./pv-engram-semantic-summary.js";
 
-describe("summarizePvGraphifySemantic", () => {
+describe("summarizePvEngramSemantic", () => {
   it("deduplicates the classification universe by CAS key before measuring its indexed remainder", () => {
-    const summary = summarizePvGraphifySemantic([
+    const summary = summarizePvEngramSemantic([
       {
         path: "classification-a.json",
         value: {
@@ -26,19 +26,19 @@ describe("summarizePvGraphifySemantic", () => {
       },
     ], [
       {
-        path: "graphify-a.json",
+        path: "engram-a.json",
         value: {
           documents: [
-            { storage_key: "cas/a", entity_counts: { Document: 1, Zone: 1 }, graphify: { exit_code: 0, nodes: 2, edges: 1 } },
-            { storage_key: "cas/b", entity_counts: { Document: 1 }, graphify: { exit_code: 0, nodes: 0, edges: 0 } },
+            { storage_key: "cas/a", entity_counts: { Document: 1, Zone: 1 }, engram: { exit_code: 0, nodes: 2, edges: 1 } },
+            { storage_key: "cas/b", entity_counts: { Document: 1 }, engram: { exit_code: 0, nodes: 0, edges: 0 } },
           ],
         },
       },
       {
-        path: "graphify-b.json",
+        path: "engram-b.json",
         value: {
           documents: [
-            { storage_key: "cas/c", entity_counts: { Document: 1 }, graphify: { exit_code: 1, nodes: 0, edges: 0 } },
+            { storage_key: "cas/c", entity_counts: { Document: 1 }, engram: { exit_code: 1, nodes: 0, edges: 0 } },
           ],
         },
       },
@@ -51,22 +51,22 @@ describe("summarizePvGraphifySemantic", () => {
       processed_pvs: 3,
       indexed_pvs: 1,
       unindexed_pvs: 2,
-      graphify_failures: 1,
+      engram_failures: 1,
       zero_node_pvs: 1,
       graph: { nodes: 2, edges: 1 },
       entity_counts: { Document: 1, Zone: 1 },
     });
   });
 
-  it("rejects a Graphify document outside the classified universe", () => {
-    expect(() => summarizePvGraphifySemantic([
+  it("rejects a Engram document outside the classified universe", () => {
+    expect(() => summarizePvEngramSemantic([
       { path: "classification.json", value: { lines: [] } },
     ], [
       {
-        path: "graphify.json",
+        path: "engram.json",
         value: {
           documents: [
-            { storage_key: "cas/unclassified", entity_counts: {}, graphify: { exit_code: 0, nodes: 0, edges: 0 } },
+            { storage_key: "cas/unclassified", entity_counts: {}, engram: { exit_code: 0, nodes: 0, edges: 0 } },
           ],
         },
       },
@@ -74,18 +74,18 @@ describe("summarizePvGraphifySemantic", () => {
   });
 
   it("replaces an explicitly superseded zero-node document without double-counting it", () => {
-    const summary = summarizePvGraphifySemantic([
+    const summary = summarizePvEngramSemantic([
       { path: "classification.json", value: { lines: [
         { classification: "PV_LISIBLE_PROPRIETAIRE_CONFIRME", storage_key: "cas/a" },
       ] } },
     ], [
-      { path: "graphify-original.json", value: { documents: [
-        { storage_key: "cas/a", entity_counts: {}, graphify: { exit_code: 0, nodes: 0, edges: 0 } },
+      { path: "engram-original.json", value: { documents: [
+        { storage_key: "cas/a", entity_counts: {}, engram: { exit_code: 0, nodes: 0, edges: 0 } },
       ] } },
-      { path: "graphify-reindex.json", value: {
+      { path: "engram-reindex.json", value: {
         supersedes_storage_keys: ["cas/a"],
         documents: [
-          { storage_key: "cas/a", entity_counts: { Document: 1 }, graphify: { exit_code: 0, nodes: 1, edges: 0 } },
+          { storage_key: "cas/a", entity_counts: { Document: 1 }, engram: { exit_code: 0, nodes: 1, edges: 0 } },
         ],
       } },
     ]);
@@ -100,18 +100,18 @@ describe("summarizePvGraphifySemantic", () => {
     });
   });
 
-  it("excludes a document refused by the owner guard even when Graphify emitted nodes", () => {
-    const summary = summarizePvGraphifySemantic([
+  it("excludes a document refused by the owner guard even when Engram emitted nodes", () => {
+    const summary = summarizePvEngramSemantic([
       { path: "classification.json", value: { lines: [
         { classification: "PV_LISIBLE_PROPRIETAIRE_CONFIRME", storage_key: "cas/foreign-owner" },
       ] } },
     ], [
-      { path: "graphify.json", value: { documents: [
+      { path: "engram.json", value: { documents: [
         {
           storage_key: "cas/foreign-owner",
           outcome: "CONTAMINATION_OWNER_MISMATCH",
           entity_counts: { Document: 1, Regulation: 1 },
-          graphify: { exit_code: 0, nodes: 2, edges: 1 },
+          engram: { exit_code: 0, nodes: 2, edges: 1 },
         },
       ] } },
     ]);

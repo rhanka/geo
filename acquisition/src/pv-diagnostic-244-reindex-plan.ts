@@ -3,7 +3,7 @@
  *
  * This is a local, read-only reconciliation.  It deliberately consumes the
  * diagnostic's complete trace list rather than its summary count, and records
- * every prior Graphify/territorial terminal verdict by immutable CAS key before
+ * every prior Engram/territorial terminal verdict by immutable CAS key before
  * preparing a queue.  The emitted contract is accepted by the semantic runner
  * as an explicit READY-only queue; S3 is not contacted here.
  *
@@ -19,12 +19,12 @@ import { fileURLToPath } from "node:url";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const COVERAGE = resolve(ROOT, "work", "coverage");
 const DIAGNOSTIC = resolve(COVERAGE, "pv-diagnostic-244-echecs-20260730T035324Z.json");
-const SNAPSHOT = resolve(COVERAGE, "pv-graphify-semantic-real-universe-20260729-snapshot-01.json");
+const SNAPSHOT = resolve(COVERAGE, "pv-engram-semantic-real-universe-20260729-snapshot-01.json");
 const TERRITORIAL_VERDICTS = resolve(COVERAGE, "pv-territorial-20260729t222149z-verdicts.json");
 const TERRITORIAL_CONVERSION = resolve(COVERAGE, "pv-territorial-20260729t231834z", "pv-territorial-campaign-conversion-summary.json");
 const MAX_INPUT_BYTES = 5 * 1024 * 1024;
 const CAS_KEY = /^raw\/pv-index\/cas\/[a-f0-9]{64}\.pdf$/u;
-const REAL_BATCH_REPORT = /^pv-graphify-semantic-real-universe-.*-batch.*\.json$/u;
+const REAL_BATCH_REPORT = /^pv-engram-semantic-real-universe-.*-batch.*\.json$/u;
 
 interface Candidate {
   readonly storage_key: string;
@@ -152,7 +152,7 @@ function allCoverageFiles(directory = COVERAGE): string[] {
 
 function addSnapshot(treated: Map<string, TreatedSource[]>): void {
   const snapshot = record(readSmallJson(SNAPSHOT), relativePath(SNAPSHOT));
-  if (snapshot.contract !== "pv-graphify-semantic-real-universe/v1") throw new Error(`${relativePath(SNAPSHOT)}: contrat invalide`);
+  if (snapshot.contract !== "pv-engram-semantic-real-universe/v1") throw new Error(`${relativePath(SNAPSHOT)}: contrat invalide`);
   const graph = record(snapshot.indexed_graph, `${relativePath(SNAPSHOT)}.indexed_graph`);
   for (const [index, key] of array(graph.storage_keys, `${relativePath(SNAPSHOT)}.indexed_graph.storage_keys`).entries()) {
     addTreated(treated, requiredString(key, `${relativePath(SNAPSHOT)}.indexed_graph.storage_keys[${index}]`), relativePath(SNAPSHOT), "INDEXED");
@@ -163,7 +163,7 @@ function addBatchReports(treated: Map<string, TreatedSource[]>): { readonly coun
   const reports: string[] = [];
   for (const path of allCoverageFiles().filter((path) => REAL_BATCH_REPORT.test(path.split("/").at(-1) ?? ""))) {
     const report = record(readSmallJson(path), relativePath(path));
-    if (report.contract !== "pv-graphify-semantic-control/v1") continue;
+    if (report.contract !== "pv-engram-semantic-control/v1") continue;
     reports.push(relativePath(path));
     for (const [index, rawDocument] of array(report.documents, `${relativePath(path)}.documents`).entries()) {
       const document = record(rawDocument, `${relativePath(path)}.documents[${index}]`);
@@ -232,9 +232,9 @@ function main(): void {
     .map((candidate) => ({ storage_key: candidate.storage_key, slug: candidate.slug, sources: treated.get(candidate.storage_key)! }));
   const documents = candidates.filter((candidate) => !treated.has(candidate.storage_key));
   const report = {
-    contract: "pv-graphify-semantic-unverdict-list/v1",
+    contract: "pv-engram-semantic-unverdict-list/v1",
     generated_at: new Date().toISOString(),
-    purpose: "Réindexation des PV lisibles confirmés du diagnostic 244; une clé déjà munie d'un verdict Graphify ou territorial est exclue avant toute lecture S3.",
+    purpose: "Réindexation des PV lisibles confirmés du diagnostic 244; une clé déjà munie d'un verdict Engram ou territorial est exclue avant toute lecture S3.",
     diagnostic: {
       summary: relativePath(DIAGNOSTIC),
       complete_trace: relativePath(tracePath),
@@ -243,7 +243,7 @@ function main(): void {
     },
     deduplication: {
       snapshot: relativePath(SNAPSHOT),
-      batch_report_pattern: "work/coverage/**/pv-graphify-semantic-real-universe-*-batch-*.json",
+      batch_report_pattern: "work/coverage/**/pv-engram-semantic-real-universe-*-batch-*.json",
       batch_reports_consulted: batchReports,
       territorial_reports_consulted: [relativePath(TERRITORIAL_VERDICTS), relativePath(TERRITORIAL_CONVERSION)],
       treated_cas_keys: treated.size,

@@ -106,9 +106,9 @@ function main(): void {
 
   const groups = [
     { name: "partition_fondatrice", expected: 174, slugs: coverageSlugs(SOURCE_PATHS.base) },
-    { name: "territoriale_v1_graphify", expected: 203, slugs: indexedVerdictSlugs(SOURCE_PATHS.wave1) },
+    { name: "territoriale_v1_engram", expected: 203, slugs: indexedVerdictSlugs(SOURCE_PATHS.wave1) },
     { name: "territoriale_v1_lecture_visuelle", expected: 31, slugs: impactSlugs(SOURCE_PATHS.visual1) },
-    { name: "territoriale_v2_graphify", expected: 207, slugs: conversionSlugs(SOURCE_PATHS.wave2) },
+    { name: "territoriale_v2_engram", expected: 207, slugs: conversionSlugs(SOURCE_PATHS.wave2) },
     { name: "territoriale_v2_lecture_visuelle", expected: 25, slugs: impactSlugs(SOURCE_PATHS.visual2) },
   ] as const;
   const covered = new Set<string>();

@@ -106,8 +106,8 @@ réel du zonage ouvert au QC, pas un bug. Pour ces villes, immo doit garder le f
 `geometryStatus: missing` / `lot-union-fallback`.
 
 > Note : ce contrat ne résout QUE le lien lot↔zone (Failure 2 du diagnostic). La projection des
-> SIGNAUX reste bloquée tant que graphify ne peuple pas `zone_ref` / `no_lot` sur les nœuds
-> Signal/DesignationEvent (Failure 1, côté immo/graphify — 1×/0× sur 7781 nœuds). Le présent
+> SIGNAUX reste bloquée tant que engram ne peuple pas `zone_ref` / `no_lot` sur les nœuds
+> Signal/DesignationEvent (Failure 1, côté immo/engram — 1×/0× sur 7781 nœuds). Le présent
 > contrat fournit la donnée nécessaire ; il ne remplace pas l'extraction des refs côté immo.
 
 ---

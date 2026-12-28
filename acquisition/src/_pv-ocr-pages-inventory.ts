@@ -1,8 +1,8 @@
 /**
- * Inventaire de pages pour les échecs PV Graphify — lecture seule.
+ * Inventaire de pages pour les échecs PV Engram — lecture seule.
  *
  * Le périmètre est ancré sur un commit historique explicite. Le script lit les
- * rapports batch committés et les objets CAS S3; il ne lance ni Graphify, ni
+ * rapports batch committés et les objets CAS S3; il ne lance ni Engram, ni
  * OCR, ni pdftotext, ni rendu, et n'écrit que les deux rapports demandés.
  *
  * Usage:
@@ -24,10 +24,10 @@ const ROOT = resolve(import.meta.dirname, "..", "..");
 const MAX_LOCAL_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_FULL_OBJECT_BYTES = 5 * 1024 * 1024;
 const FAILURE_OUTCOME = "DOCUMENT_READ_OR_TEXT_EXTRACTION_FAILED";
-const BATCH_REPORT_PATTERN = /^work\/coverage\/pv-graphify-semantic-real-universe-20260729-batch-01-part-\d+\.json$/u;
+const BATCH_REPORT_PATTERN = /^work\/coverage\/pv-engram-semantic-real-universe-20260729-batch-01-part-\d+\.json$/u;
 const FAILURE_TRIAGE_PATH = "work/coverage/pv-extraction-failures-triage-20260729T115007Z.json";
-const SNAPSHOT_PATH = "work/coverage/pv-graphify-semantic-real-universe-20260729-snapshot-01.json";
-const INDEXED_SUMMARY_PATH = "work/coverage/pv-graphify-semantic-all-20260728-summary.json";
+const SNAPSHOT_PATH = "work/coverage/pv-engram-semantic-real-universe-20260729-snapshot-01.json";
+const INDEXED_SUMMARY_PATH = "work/coverage/pv-engram-semantic-all-20260728-summary.json";
 const MUNICIPALITIES_PATH = "packages/qc-sources/src/geo/municipalities.qc.json";
 const PAGE_BANDS = [
   { label: "1-5", min: 1, max: 5 },
@@ -161,7 +161,7 @@ function collectFailures(commit: string, paths: readonly string[]): { rows: Fail
   const rows: FailureRow[] = [];
   for (const path of paths) {
     const report = asRecord(committedJson(commit, path), path);
-    if (report.contract !== "pv-graphify-semantic-control/v1") throw new Error(`${path}: contrat inattendu`);
+    if (report.contract !== "pv-engram-semantic-control/v1") throw new Error(`${path}: contrat inattendu`);
     const indexing = asRecord(report.indexing, `${path}.indexing`);
     const outcomes = asRecord(indexing.outcomes, `${path}.indexing.outcomes`);
     const declared = numberValue(outcomes, FAILURE_OUTCOME, `${path}.indexing.outcomes`);
@@ -530,7 +530,7 @@ async function main(): Promise<void> {
     source_snapshot: SNAPSHOT_PATH,
     read_only: true,
     ocr_launched: false,
-    graphify_or_indexing_launched: false,
+    engram_or_indexing_launched: false,
     pdf_metadata_tool: "pdfinfo -",
     pdf_metadata_only: true,
     captured_documents: capturedDocuments,

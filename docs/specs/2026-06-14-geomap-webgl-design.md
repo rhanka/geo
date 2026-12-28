@@ -16,14 +16,14 @@ immo's `SignauxMapView.svelte` is the production reference we replace (`radar-im
 
 Two anchors set the architecture:
 
-- **graphify** (the user's quality bar) renders via a **custom typed-array engine** (`@sentropic/graph`, Canvas2D primary with a WebGL2 attempt/fallback) and gets its "fluidity" from *interaction-state management*, not raw GPU: edges/labels are culled during pan/zoom/drag and restored on settle (`GraphCanvas.svelte`, `EDGE_SKIP_THRESHOLD`). Its UX (left-rail search/filter, always-visible community legend with colour swatches, click-to-expand `EntityPanel` with metadata + citations) is the layout template — but adapted to **on-top overlays**, not a 3-column rail, per the user's "search on top like graphify" note.
+- **engram** (the user's quality bar) renders via a **custom typed-array engine** (`@sentropic/graph`, Canvas2D primary with a WebGL2 attempt/fallback) and gets its "fluidity" from *interaction-state management*, not raw GPU: edges/labels are culled during pan/zoom/drag and restored on settle (`GraphCanvas.svelte`, `EDGE_SKIP_THRESHOLD`). Its UX (left-rail search/filter, always-visible community legend with colour swatches, click-to-expand `EntityPanel` with metadata + citations) is the layout template — but adapted to **on-top overlays**, not a 3-column rail, per the user's "search on top like engram" note.
 - **DS already ships a `GeoMap`** (`components-svelte/src/lib/GeoMap.svelte`, 754 lines) — but it is a **static SVG projection renderer** (`<svg viewBox>`, `<path>`/`<circle>`, equirectangular|mercator, no tiles, no pan/zoom). Its layer taxonomy — `geojson | choropleth | points | density | flow | hexbin | cluster` — is explicitly aligned with `dataviz-core` shapes (`GeoMapFeature`, `GeoMapPoint`, `values: Record<id,number>`). **This is the dataviz boundary.** geo's WebGL `GeoMap` is the *interactive, basemap-backed, road-aware* sibling that **reuses the same layer vocabulary**, so a consumer can swap the SVG sparkline for the live map with the same data.
 
 ---
 
 ## 2. Decision 1 — Rendering tech: **MapLibre GL JS (vector) + deck.gl overlay**
 
-**Decision: MapLibre GL JS v5 for the vector basemap + camera, with deck.gl (`@deck.gl/core` + `@deck.gl/layers` + `@deck.gl/mapbox` `MapboxOverlay`) as the WebGL data-layer engine.** Not a graphify-style custom engine; not MapLibre-only; not bare deck.gl.
+**Decision: MapLibre GL JS v5 for the vector basemap + camera, with deck.gl (`@deck.gl/core` + `@deck.gl/layers` + `@deck.gl/mapbox` `MapboxOverlay`) as the WebGL data-layer engine.** Not a engram-style custom engine; not MapLibre-only; not bare deck.gl.
 
 Rationale against the ADR criteria:
 
@@ -37,9 +37,9 @@ Rationale against the ADR criteria:
 | Bundle size | ⚠️ ~250-330 KB gz (MapLibre ~210 + deck core/layers ~120) — acceptable, lazy-loaded | ✅ ~210 KB | ⚠️ ~150 KB but loses basemap | ✅ smallest, ✗ most code |
 | SSR/prerender safety | ✅ both `window`-bound → dynamic import in `onMount`, guarded | ✅ | ✅ | ✅ |
 
-The deciding factor is the user's "richer than today / carte de Steve" + **linear-feature projection** requirement. Pure MapLibre style expressions make per-vertex data-on-roads and polygon choropleth feasible but rigid; deck.gl's layer model gives clean, declarative, reactive layers (`accessors` over GeoJSON `properties`) that map 1:1 onto the DS/dataviz layer taxonomy and onto immo's pre-baked properties. MapLibre stays because we need a *real vector basemap with a camera* (graphify has no geographic basemap, so its custom engine is not a precedent here). `MapboxOverlay` interleaves deck layers into MapLibre's WebGL context (shared depth buffer, single canvas) — no second canvas, no z-fighting.
+The deciding factor is the user's "richer than today / carte de Steve" + **linear-feature projection** requirement. Pure MapLibre style expressions make per-vertex data-on-roads and polygon choropleth feasible but rigid; deck.gl's layer model gives clean, declarative, reactive layers (`accessors` over GeoJSON `properties`) that map 1:1 onto the DS/dataviz layer taxonomy and onto immo's pre-baked properties. MapLibre stays because we need a *real vector basemap with a camera* (engram has no geographic basemap, so its custom engine is not a precedent here). `MapboxOverlay` interleaves deck layers into MapLibre's WebGL context (shared depth buffer, single canvas) — no second canvas, no z-fighting.
 
-**Fluidity technique (from graphify):** adopt the cull-on-interaction pattern. On `movestart`/drag, drop label layers and any per-feature hover decoration; restore on `moveend` (debounced ~150 ms). deck handles 10⁴–10⁵ features at 60 fps; the cull is for label/DOM overlays, not the GPU layers.
+**Fluidity technique (from engram):** adopt the cull-on-interaction pattern. On `movestart`/drag, drop label layers and any per-feature hover decoration; restore on `moveend` (debounced ~150 ms). deck handles 10⁴–10⁵ features at 60 fps; the cull is for label/DOM overlays, not the GPU layers.
 
 **Where it consumes `@sentropic/dataviz` primitives (ADR-0014 boundary):**
 - geo **owns** the WebGL map (MapLibre+deck, camera, basemap, tile serving, road projection, interaction).
@@ -72,7 +72,7 @@ export interface GeoCategory {
   labelFr: string;       // user-facing FR label, e.g. "Changement de zonage"
   color: string;         // resolved hex OR a --st-* var; geo never invents colour
   level?: string;        // optional grouping/hierarchy id (see detail levels)
-  shape?: GeoMarkerShape; // dot|diamond|square|triangle (graphify-style glyphs)
+  shape?: GeoMarkerShape; // dot|diamond|square|triangle (engram-style glyphs)
 }
 
 export type GeoLayerSpec =
@@ -188,7 +188,7 @@ Page structure:
 1. **MVP map** — MapLibre+deck wrapper replacing the placeholder `GeoMap`; vector basemap (PMTiles or fallback style), token-themed, `fitBounds`, pan/zoom, `geojson` layer, SSR-guarded dynamic import. Renders existing QC/CA/FR collections. *Ships: parity with placeholder + real basemap.*
 2. **Choropleth + always-on legend** — `choropleth`/`points` layers, FR `legendBins`, union-of-categories legend overlay (DS `GraphLegend`). *Ships: replaces `SignauxMapView` bubble map.*
 3. **Linear-feature projection** — `GeoLinearLayer` via deck `PathLayer`/`TripsLayer`, per-vertex colour + width/offset; needs a road LineString collection (none exist yet — see open Q). *Ships: the "richer than today" differentiator.*
-4. **Search-on-top + expandable detail panel** — DS search overlay (not in menu), `detailSchema`-driven panel with citation/PDF/level selector, interaction-cull fluidity. *Ships: full graphify-grade UX.*
+4. **Search-on-top + expandable detail panel** — DS search overlay (not in menu), `detailSchema`-driven panel with citation/PDF/level selector, interaction-cull fluidity. *Ships: full engram-grade UX.*
 5. **Showcase** — `geo.sent-tech.ca` pages (`/`, `/composants`, `/geographies`) on AppShell + Pages deploy. *Ships: public dataviz-geo gallery.*
 
 **Risks / mitigations:**

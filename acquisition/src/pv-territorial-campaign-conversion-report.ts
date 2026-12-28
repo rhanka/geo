@@ -2,7 +2,7 @@
  * Reconcile one territorial PV capture campaign into explicit verdicts.
  *
  * This report is deliberately local and read-only with respect to S3: it only
- * consumes committed classification, Graphify and HTML-audit reports. Every
+ * consumes committed classification, Engram and HTML-audit reports. Every
  * durable CAS key receives one terminal verdict, while failed captures remain
  * documented as absences.
  */
@@ -18,8 +18,8 @@ const CAMPAIGN = resolve(COVERAGE, "pv-territorial-20260729t231834z");
 const MAX_REPORT_BYTES = 5 * 1024 * 1024;
 const WAVE2_CLASSIFICATION = /^pv-capture-octets-classification-20260729t231834z-lot-\d{4}\.json$/u;
 const WAVE1_CLASSIFICATION = /^pv-capture-octets-classification-20260729t222149z-lot-\d{4}\.json$/u;
-const REAL_BATCH_REPORT = /^pv-graphify-semantic-real-universe-\d{8}-batch-\d{2}(?:-part-\d+)?\.json$/u;
-const CAMPAIGN_REPORT = /^pv-graphify-semantic-real-universe-20260729-batch-01-part-\d+\.json$/u;
+const REAL_BATCH_REPORT = /^pv-engram-semantic-real-universe-\d{8}-batch-\d{2}(?:-part-\d+)?\.json$/u;
+const CAMPAIGN_REPORT = /^pv-engram-semantic-real-universe-20260729-batch-01-part-\d+\.json$/u;
 
 type JsonRecord = Record<string, unknown>;
 
@@ -38,7 +38,7 @@ interface TerminalVerdict {
   readonly indexed: boolean;
   readonly verdict: string;
   readonly reason: string;
-  readonly graphify_report?: string;
+  readonly engram_report?: string;
   readonly printed_owner_slugs?: readonly string[];
 }
 
@@ -87,7 +87,7 @@ function durableCasLines(lines: readonly CaptureLine[], label: string): CaptureL
 
 function readSnapshotKeys(path: string): Set<string> {
   const raw = readSmallJson(path);
-  if (!isRecord(raw) || raw.contract !== "pv-graphify-semantic-real-universe/v1") throw new Error(`snapshot invalide: ${path}`);
+  if (!isRecord(raw) || raw.contract !== "pv-engram-semantic-real-universe/v1") throw new Error(`snapshot invalide: ${path}`);
   const indexed = isRecord(raw.indexed_graph) ? raw.indexed_graph.storage_keys : null;
   if (!Array.isArray(indexed)) throw new Error(`snapshot sans indexed_graph.storage_keys: ${path}`);
   return new Set(indexed.map((value, index) => requiredString(value, `${path}.indexed_graph.storage_keys[${index}]`)));
@@ -98,8 +98,8 @@ function readIndexedHistoricalReports(paths: readonly string[]): { readonly keys
   const slugs = new Set<string>();
   for (const path of paths) {
     const raw = readSmallJson(path);
-    if (!isRecord(raw) || raw.contract !== "pv-graphify-semantic-control/v1" || !Array.isArray(raw.documents)) {
-      throw new Error(`rapport Graphify réel invalide: ${path}`);
+    if (!isRecord(raw) || raw.contract !== "pv-engram-semantic-control/v1" || !Array.isArray(raw.documents)) {
+      throw new Error(`rapport Engram réel invalide: ${path}`);
     }
     for (const [index, value] of raw.documents.entries()) {
       if (!isRecord(value) || value.outcome !== "INDEXED") continue;
@@ -126,33 +126,33 @@ function readZeroPvSelection(): { readonly path: string; readonly rows: readonly
   return { path, rows, slugs };
 }
 
-function readCampaignGraphifyReports(): { readonly documents: Map<string, JsonRecord>; readonly paths: readonly string[] } {
+function readCampaignEngramReports(): { readonly documents: Map<string, JsonRecord>; readonly paths: readonly string[] } {
   const names = listFiles(CAMPAIGN_REPORT, CAMPAIGN);
-  if (names.length === 0) throw new Error("aucun rapport Graphify de campagne");
+  if (names.length === 0) throw new Error("aucun rapport Engram de campagne");
   const documents = new Map<string, JsonRecord>();
   for (const name of names) {
     const path = resolve(CAMPAIGN, name);
     const raw = readSmallJson(path);
-    if (!isRecord(raw) || raw.contract !== "pv-graphify-semantic-control/v1" || !Array.isArray(raw.documents)) {
-      throw new Error(`rapport Graphify campagne invalide: ${path}`);
+    if (!isRecord(raw) || raw.contract !== "pv-engram-semantic-control/v1" || !Array.isArray(raw.documents)) {
+      throw new Error(`rapport Engram campagne invalide: ${path}`);
     }
     for (const [index, value] of raw.documents.entries()) {
       if (!isRecord(value)) throw new Error(`${path}.documents[${index}] invalide`);
       const key = requiredString(value.storage_key, `${path}.documents[${index}].storage_key`);
-      if (documents.has(key)) throw new Error(`CAS Graphify campagne dupliquée: ${key}`);
+      if (documents.has(key)) throw new Error(`CAS Engram campagne dupliquée: ${key}`);
       documents.set(key, { ...value, __report: `work/coverage/pv-territorial-20260729t231834z/${name}` });
     }
   }
   return { documents, paths: names.map((name) => `work/coverage/pv-territorial-20260729t231834z/${name}`) };
 }
 
-function captureVerdict(line: CaptureLine, graphify: JsonRecord, reportPath: string): TerminalVerdict {
+function captureVerdict(line: CaptureLine, engram: JsonRecord, reportPath: string): TerminalVerdict {
   const storageKey = requiredString(line.storage_key, "capture.storage_key");
   const slug = requiredString(line.slug, `${storageKey}.slug`);
   const municipalityName = requiredString(line.municipality_name, `${storageKey}.municipality_name`);
   const classification = requiredString(line.classification, `${storageKey}.classification`);
-  const outcome = requiredString(graphify.outcome, `${storageKey}.outcome`);
-  const ownerScope = isRecord(graphify.owner_scope) ? graphify.owner_scope : {};
+  const outcome = requiredString(engram.outcome, `${storageKey}.outcome`);
+  const ownerScope = isRecord(engram.owner_scope) ? engram.owner_scope : {};
   const printed = Array.isArray(ownerScope.printed_owner_slugs)
     ? ownerScope.printed_owner_slugs.filter((value): value is string => typeof value === "string")
     : [];
@@ -164,14 +164,14 @@ function captureVerdict(line: CaptureLine, graphify: JsonRecord, reportPath: str
     indexed: outcome === "INDEXED",
     verdict: outcome,
     reason: outcome === "INDEXED"
-      ? "Graphify indexé après garde de propriétaire imprimé et résolutions exactes."
-      : requiredString(graphify.failure_reason ?? `Verdict Graphify: ${outcome}`, `${storageKey}.reason`),
-    graphify_report: reportPath,
+      ? "Engram indexé après garde de propriétaire imprimé et résolutions exactes."
+      : requiredString(engram.failure_reason ?? `Verdict Engram: ${outcome}`, `${storageKey}.reason`),
+    engram_report: reportPath,
     printed_owner_slugs: printed,
   };
 }
 
-function nonGraphifyVerdict(line: CaptureLine, verdict: string, reason: string, html?: JsonRecord): TerminalVerdict {
+function nonEngramVerdict(line: CaptureLine, verdict: string, reason: string, html?: JsonRecord): TerminalVerdict {
   const storageKey = requiredString(line.storage_key, "capture.storage_key");
   const htmlPrinted = html?.printed_owner_slugs;
   return {
@@ -200,7 +200,7 @@ function main(): void {
   const wave1Lines = readCaptureLines(wave1Paths);
   const wave2Durable = durableCasLines(wave2Lines, "vague 2");
   const wave1Durable = durableCasLines(wave1Lines, "vague 1");
-  const graphify = readCampaignGraphifyReports();
+  const engram = readCampaignEngramReports();
   const htmlRaw = readSmallJson(resolve(COVERAGE, "pv-html-resource-audit-20260729t231834z.json"));
   if (!isRecord(htmlRaw) || !Array.isArray(htmlRaw.documents)) throw new Error("audit HTML invalide");
   const htmlByKey = new Map<string, JsonRecord>();
@@ -214,32 +214,32 @@ function main(): void {
     const key = requiredString(line.storage_key, "vague 2.storage_key");
     const classification = requiredString(line.classification, `${key}.classification`);
     if (classification === "PV_LISIBLE_PROPRIETAIRE_CONFIRME") {
-      const graphifyDocument = graphify.documents.get(key);
-      if (graphifyDocument === undefined) throw new Error(`PV confirmé sans rapport Graphify: ${key}`);
-      verdicts.push(captureVerdict(line, graphifyDocument, requiredString(graphifyDocument.__report, `${key}.__report`)));
+      const engramDocument = engram.documents.get(key);
+      if (engramDocument === undefined) throw new Error(`PV confirmé sans rapport Engram: ${key}`);
+      verdicts.push(captureVerdict(line, engramDocument, requiredString(engramDocument.__report, `${key}.__report`)));
       continue;
     }
     if (classification === "PV_LISIBLE_PROPRIETAIRE_NON_CONFIRME") {
-      verdicts.push(nonGraphifyVerdict(line, "OWNER_NOT_CONFIRMED", "Propriétaire imprimé non confirmé par le document; non indexé."));
+      verdicts.push(nonEngramVerdict(line, "OWNER_NOT_CONFIRMED", "Propriétaire imprimé non confirmé par le document; non indexé."));
       continue;
     }
     if (classification === "PDF_SANS_COUCHE_TEXTE") {
-      verdicts.push(nonGraphifyVerdict(line, "DOCUMENT_READ_OR_TEXT_EXTRACTION_FAILED", "Scan sans couche texte; réservé à la lane de lecture visuelle, sans OCR dans cette lane."));
+      verdicts.push(nonEngramVerdict(line, "DOCUMENT_READ_OR_TEXT_EXTRACTION_FAILED", "Scan sans couche texte; réservé à la lane de lecture visuelle, sans OCR dans cette lane."));
       continue;
     }
     if (classification === "PAGE_HTML") {
       const html = htmlByKey.get(key);
       if (html === undefined) throw new Error(`HTML sans audit d’octets: ${key}`);
       const htmlVerdict = requiredString(html.verdict, `${key}.html_verdict`);
-      verdicts.push(nonGraphifyVerdict(line, htmlVerdict, requiredString(html.reason, `${key}.html_reason`), html));
+      verdicts.push(nonEngramVerdict(line, htmlVerdict, requiredString(html.reason, `${key}.html_reason`), html));
       continue;
     }
     if (classification === "DOCUMENT_LISIBLE_NON_PV") {
-      verdicts.push(nonGraphifyVerdict(line, "DOCUMENT_LISIBLE_NON_PV", "Document lisible mais non-PV; non indexé."));
+      verdicts.push(nonEngramVerdict(line, "DOCUMENT_LISIBLE_NON_PV", "Document lisible mais non-PV; non indexé."));
       continue;
     }
     if (classification === "AUTRE") {
-      verdicts.push(nonGraphifyVerdict(line, "AUTRE_NON_INDEXE", "Classe AUTRE capturée; aucune assertion PV autorisée, non indexé."));
+      verdicts.push(nonEngramVerdict(line, "AUTRE_NON_INDEXE", "Classe AUTRE capturée; aucune assertion PV autorisée, non indexé."));
       continue;
     }
     throw new Error(`classification durable inattendue: ${classification}`);
@@ -247,9 +247,9 @@ function main(): void {
   if (verdicts.length !== 273 || new Set(verdicts.map((value) => value.storage_key)).size !== 273) {
     throw new Error(`verdicts durables inattendus: ${verdicts.length}`);
   }
-  if (graphify.documents.size !== 213) throw new Error(`rapports Graphify inattendus: ${graphify.documents.size}/213`);
+  if (engram.documents.size !== 213) throw new Error(`rapports Engram inattendus: ${engram.documents.size}/213`);
 
-  const snapshotKeys = readSnapshotKeys(resolve(COVERAGE, "pv-graphify-semantic-real-universe-20260729-snapshot-01.json"));
+  const snapshotKeys = readSnapshotKeys(resolve(COVERAGE, "pv-engram-semantic-real-universe-20260729-snapshot-01.json"));
   const historicalReports = readIndexedHistoricalReports(listFiles(REAL_BATCH_REPORT).map((name) => resolve(COVERAGE, name)));
   const wave1Keys = new Set(wave1Durable.map((line) => requiredString(line.storage_key, "vague 1.storage_key")));
   const wave2Keys = new Set(wave2Durable.map((line) => requiredString(line.storage_key, "vague 2.storage_key")));
@@ -287,9 +287,9 @@ function main(): void {
       classification_counts: countBy(wave2Durable.map((line) => requiredString(line.classification, "vague 2.classification"))),
       absence_counts: countBy(absences.map((value) => value.classification)),
     },
-    graphify: {
-      reports: graphify.paths,
-      documents_reported: graphify.documents.size,
+    engram: {
+      reports: engram.paths,
+      documents_reported: engram.documents.size,
       outcome_counts: countBy(verdicts.map((value) => value.verdict)),
       indexed_documents: verdicts.filter((value) => value.indexed).length,
       contaminations,
@@ -325,7 +325,7 @@ function main(): void {
   console.log(JSON.stringify({
     report: outputPath.slice(ROOT.length + 1),
     durable_cas_documents: wave2Durable.length,
-    indexed_documents: output.graphify.indexed_documents,
+    indexed_documents: output.engram.indexed_documents,
     zero_to_at_least_one_pv: output.municipal_coverage.zero_to_at_least_one_pv,
     collisions_avoided_with_wave1: output.deduplication.collisions_avoided_with_wave1,
     scans: scans.length,

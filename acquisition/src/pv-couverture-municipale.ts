@@ -25,10 +25,10 @@ import { fileURLToPath } from "node:url";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const MAX_INPUT_BYTES = 5 * 1024 * 1024;
 const MUNICIPALITIES_PATH = "packages/qc-sources/src/geo/municipalities.qc.json";
-const SNAPSHOT_PATH = "work/coverage/pv-graphify-semantic-real-universe-20260729-snapshot-01.json";
-const QUEUE_PATH = "work/coverage/pv-graphify-semantic-real-universe-20260729-unverdict-list-01.json";
+const SNAPSHOT_PATH = "work/coverage/pv-engram-semantic-real-universe-20260729-snapshot-01.json";
+const QUEUE_PATH = "work/coverage/pv-engram-semantic-real-universe-20260729-unverdict-list-01.json";
 const PARTITION_PATH = "work/coverage/pv-univers-partition-finale-20260729T215104Z.json";
-const HISTORICAL_SUMMARY_PATH = "work/coverage/pv-graphify-semantic-all-20260728-summary.json";
+const HISTORICAL_SUMMARY_PATH = "work/coverage/pv-engram-semantic-all-20260728-summary.json";
 const WAVE1_PATH = "work/coverage/pv-territorial-20260729t222149z-verdicts.json";
 const WAVE2_PATH = "work/coverage/pv-territorial-20260729t231834z/pv-territorial-campaign-conversion-summary.json";
 const VISUAL_V1_PATH = "work/coverage/pv-lecture-visuelle-territorial-v1-20260730T004831Z.json";
@@ -40,7 +40,7 @@ export const FINAL_OUTCOMES = [
   "INDEXED",
   "CONTAMINATION_OWNER_MISMATCH",
   "OWNER_NOT_CONFIRMED",
-  "GRAPHIFY_FAILED",
+  "ENGRAM_FAILED",
   "DOCUMENT_READ_OR_TEXT_EXTRACTION_FAILED",
   "NON_INDEXED_OTHER",
   "VISUALLY_UNREADABLE",
@@ -493,7 +493,7 @@ function main(): void {
     }
   }
 
-  const historicalSource = getSource("historical_graphify");
+  const historicalSource = getSource("historical_engram");
   const historicalSummary = readSource(HISTORICAL_SUMMARY_PATH, historicalSource);
   if (historicalSummary !== null) {
     for (const [index, value] of array(historicalSummary.source_reports, `${HISTORICAL_SUMMARY_PATH}.source_reports`).entries()) {
@@ -509,7 +509,7 @@ function main(): void {
           const document = record(raw, `${path}.documents[${rowIndex}]`);
           const key = validCas(document.storage_key, `${path}.documents[${rowIndex}].storage_key`);
           const slug = slugFrom(document.slug, `${path}.documents[${rowIndex}].slug`);
-          observations.push({ storageKey: key, outcome: "INDEXED", slug, source: path, sourceKind: "historical_graphify", generatedAt: fileGeneratedAt(report, path) });
+          observations.push({ storageKey: key, outcome: "INDEXED", slug, source: path, sourceKind: "historical_engram", generatedAt: fileGeneratedAt(report, path) });
           historicalSource.joinedRows += 1;
           historicalSource.keys.add(key);
           historicalSource.indexedRows += 1;
@@ -521,22 +521,22 @@ function main(): void {
     }
   }
 
-  const graphSource = getSource("graphify_real_universe");
+  const graphSource = getSource("engram_real_universe");
   const graphFiles = allCoverageFiles().filter((path) => {
     const name = basename(path);
-    return /^pv-graphify-semantic-real-universe-.*-batch.*\.json$/u.test(name);
+    return /^pv-engram-semantic-real-universe-.*-batch.*\.json$/u.test(name);
   });
   graphSource.filesDiscovered = graphFiles.length;
   for (const path of graphFiles) {
     const root = readSource(path, graphSource);
     if (root === null) continue;
-    if (root.contract !== "pv-graphify-semantic-control/v1" || !Array.isArray(root.documents)) {
+    if (root.contract !== "pv-engram-semantic-control/v1" || !Array.isArray(root.documents)) {
       graphSource.excludedFiles += 1;
       continue;
     }
     const rows = array(root.documents, `${path}.documents`);
     noteRawVerdicts(graphSource, rows, "outcome");
-    sourceRows(observations, "graphify_real_universe", path, fileGeneratedAt(root, path), rows, "outcome", graphOwnerGuard, graphSource);
+    sourceRows(observations, "engram_real_universe", path, fileGeneratedAt(root, path), rows, "outcome", graphOwnerGuard, graphSource);
   }
 
   const visualSource = getSource("visual_reading");

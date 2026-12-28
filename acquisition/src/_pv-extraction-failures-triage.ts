@@ -1,8 +1,8 @@
 /**
- * Audit read-only des échecs PDF du runner PV Graphify.
+ * Audit read-only des échecs PDF du runner PV Engram.
  *
  * Le script lit exclusivement les rapports batch déjà committés et des octets
- * CAS S3. Il ne lance ni Graphify ni OCR, ne capture rien et ne télécharge en
+ * CAS S3. Il ne lance ni Engram ni OCR, ne capture rien et ne télécharge en
  * entier qu'un objet dont HeadObject confirme une taille <= 5 MiB.
  *
  * Usage:
@@ -26,7 +26,7 @@ const PREFIX_BYTES = 64 * 1024;
 const SUFFIX_BYTES = 64 * 1024;
 const SAMPLE_SIZE = 30;
 const FAILED = "DOCUMENT_READ_OR_TEXT_EXTRACTION_FAILED";
-const REPORT_PATTERN = /^work\/coverage\/pv-graphify-semantic-real-universe-20260729-batch-01-part-\d+\.json$/u;
+const REPORT_PATTERN = /^work\/coverage\/pv-engram-semantic-real-universe-20260729-batch-01-part-\d+\.json$/u;
 const CAUSES = [
   "a_pdf_sans_couche_texte_scan_pur",
   "b_pdf_chiffre_ou_protege",
@@ -136,7 +136,7 @@ function collectFailures(commit: string, paths: readonly string[]): {
   const reports: { path: string; failure_count: number; document_count: number }[] = [];
   for (const path of paths) {
     const report = asRecord(parseCommittedJson(commit, path), path);
-    if (report.contract !== "pv-graphify-semantic-control/v1") throw new Error(`${path}: contrat invalide`);
+    if (report.contract !== "pv-engram-semantic-control/v1") throw new Error(`${path}: contrat invalide`);
     const indexing = asRecord(report.indexing, `${path}.indexing`);
     const outcomes = asRecord(indexing.outcomes, `${path}.indexing.outcomes`);
     const declaredFailureCount = outcomes[FAILED];
@@ -472,7 +472,7 @@ async function main(): Promise<void> {
     method: {
       read_only: true,
       ocr_launched: false,
-      graphify_or_indexing_launched: false,
+      engram_or_indexing_launched: false,
       local_report_limit_bytes: MAX_LOCAL_REPORT_BYTES,
       object_read_policy: "HeadObject pour tous les échecs; GET complet seulement si <= 5 MiB, sinon préfixe et suffixe de 64 KiB.",
       sample_selection: "Motifs d'échec reportés représentés d'abord, puis répartition en tours sur les tranches de 100 offsets; petit objet préféré.",

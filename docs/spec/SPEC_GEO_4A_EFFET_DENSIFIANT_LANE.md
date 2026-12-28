@@ -41,7 +41,7 @@ Per muni, per detected zoning event:
    `inconnu:no-event-detected`, NEVER conflated with `inconnu:counts-not-extractable`.
 2. **Zone resolves (targeted events)**: free local text pass (`pdftotext -layout`) extracts
    candidate zone tokens; resolve by EXACT match to the served `zone_code` set (loaded as a
-   graphify registry — deterministic, $0). Zero matches → `zone_codes_non_resolus`, do not pay.
+   engram registry — deterministic, $0). Zero matches → `zone_codes_non_resolus`, do not pay.
    Refonte scope uses a separate global gate; absence of named zones ≠ "no affected zones".
 3. **Two-sided availability (the AVANT guard, below)**: if only one side is obtainable → inconnu.
 
@@ -56,12 +56,12 @@ a later event on the same zone forms an explicit chronological chain.
 
 ### Stage 2 — RESOLVE zones (recall NER → exact resolution, STRICTLY separate)
 - **Detection (recall)**: find EVERY candidate zone mention — prose, tables, headings, OCR,
-  variant spellings, ranges ("zones 100 à 110") — retaining raw span + page. graphify
+  variant spellings, ranges ("zones 100 à 110") — retaining raw span + page. engram
   `profile` mode (ontology `node_types={zone,reglement,date,muni}`, shared
   `ontology-profile.yaml` with immo) is the recall engine; its PAID LLM extraction runs only
   on gate-passing candidates (Stage 0 uses the free local pass). geo does NOT adopt
-  graphify's graph store (no spatial/CRS — decided in studies/archi-decisions.md); it consumes
-  graphify's `.graphify/ontology/*.json` typed-entity output.
+  engram's graph store (no spatial/CRS — decided in studies/archi-decisions.md); it consumes
+  engram's `.engram/ontology/*.json` typed-entity output.
 - **Resolution (precision)**: EXACT match to the served set. `H 3`/`H3`/OCR variants →
   `zone_codes_non_resolus` unless a documented canonicalization applies. NEVER fuzzy — this
   is the class of bug that mis-resolved immo's mapper HC-14 → Compton at conf 0.45.

@@ -165,7 +165,7 @@ publish (main) → deploy (GitHub Pages site + k8s API)**.
   basemap vectoriel + couches admin + données QC + dataviz géo (choroplèthe, projection sur routes).
   Ontologie-agnostique (catégories labellisées+colorées + schéma détail passés par le consommateur).
 - `apps/site` (geo.sent-tech.ca) : showcase des composants dataviz géo + parcours des géographies,
-  format design-system ; recherche en haut (graphify), légende+bulle, panneau détail dépliable, FR.
+  format design-system ; recherche en haut (engram), légende+bulle, panneau détail dépliable, FR.
 - Frontière dataviz/geo + composants DS (légende+bulle, search, chrome) : coordination h2a en cours.
 - Cas d'usage immo : remplace SignauxMapView (labels FR, types lisibles, détail citation/pdf/meta).
 

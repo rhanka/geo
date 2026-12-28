@@ -105,24 +105,24 @@ interface GraphFact { readonly outcome: string; readonly slug: string; readonly 
 function graphFacts(allowed: ReadonlyMap<string, InventoryDoc>): Map<string, GraphFact> {
   const facts = new Map<string, GraphFact>();
   const paths = readdirSync(COVERAGE).filter((name) => /^pv-ocr-186-graph-.*\.json$/u.test(name)).sort();
-  if (paths.length === 0) throw new Error("aucun rapport Graphify OCR trouvé");
+  if (paths.length === 0) throw new Error("aucun rapport Engram OCR trouvé");
   for (const name of paths) {
     const path = resolve(COVERAGE, name);
     const root = record(readSmallJson(path), path);
-    if (root.contract !== "pv-graphify-semantic-control/v1" || root.mode !== "ocr-artifact-stage" || !Array.isArray(root.documents)) {
-      throw new Error(`${name}: rapport Graphify OCR invalide`);
+    if (root.contract !== "pv-engram-semantic-control/v1" || root.mode !== "ocr-artifact-stage" || !Array.isArray(root.documents)) {
+      throw new Error(`${name}: rapport Engram OCR invalide`);
     }
     for (const item of root.documents) {
       const document = record(item, `${name}.documents[]`);
       const key = string(document.storage_key, `${name}.storage_key`);
       const allowedDocument = allowed.get(key);
-      if (!allowedDocument) throw new Error(`${name}: clé Graphify hors des 186: ${key}`);
+      if (!allowedDocument) throw new Error(`${name}: clé Engram hors des 186: ${key}`);
       const provenanceMarked = document.text_provenance === "OCR"
         && typeof document.ocr === "object" && document.ocr !== null
         && document.source_file === "document.ocr.txt";
       const fact = { outcome: string(document.outcome, `${name}.outcome`), slug: string(document.slug, `${name}.slug`), provenanceMarked };
       const previous = facts.get(key);
-      if (previous && previous.outcome !== fact.outcome) throw new Error(`${key}: verdict Graphify OCR contradictoire`);
+      if (previous && previous.outcome !== fact.outcome) throw new Error(`${key}: verdict Engram OCR contradictoire`);
       facts.set(key, fact);
     }
   }
@@ -137,7 +137,7 @@ function main(): void {
   const ocr = stageFacts(documents);
   const graph = graphFacts(documents);
   if (ocr.size !== EXPECTED) throw new Error(`OCR incomplet: ${ocr.size}/${EXPECTED} documents ont un coût réel observé`);
-  if (graph.size !== EXPECTED) throw new Error(`Graphify OCR incomplet: ${graph.size}/${EXPECTED}`);
+  if (graph.size !== EXPECTED) throw new Error(`Engram OCR incomplet: ${graph.size}/${EXPECTED}`);
   const billedPages = [...ocr.values()].reduce((sum, fact) => sum + fact.billedPages, 0);
   const indexed = [...graph.values()].filter((fact) => fact.outcome === "INDEXED");
   const ownerNotConfirmed = [...graph.values()].filter((fact) => fact.outcome === "OWNER_NOT_CONFIRMED");

@@ -195,11 +195,11 @@ recettes/URLs seulement, ne pas embarquer la donnée OSM**.
 **geo** = le **composant carte WebGL géo** (`GeoMap` dans `@sentropic/geo-ui-svelte`) — renderer WebGL
 (classe deck.gl) pour les géographies (basemap vectoriel + couches admin + données QC) + dataviz géo
 (choroplèthe, **projection de données sur features linéaires type routes**), **remplaçant
-Leaflet/MapLibre-raster**. Stylé par le design-system ; `graphify` = référence rendu WebGL fluide.
+Leaflet/MapLibre-raster**. Stylé par le design-system ; `engram` = référence rendu WebGL fluide.
 **Coordination h2a** : proposé à dataviz (confirm), répondu au thread UI/carto immo, requests de
 composants relayés (drumbeat) au design-system.
 **Spec carte (feedback user sur SignauxMapView immo)** : labels **FR** ('3851 signaux') ; **recherche
-en haut** façon graphify (pas dans le menu) ; **légende/filtre toujours visible** (union des types),
+en haut** façon engram (pas dans le menu) ; **légende/filtre toujours visible** (union des types),
 labels FR lisibles — le composant est **ONTOLOGIE-AGNOSTIQUE** (immo fournit catégories
 labellisées+colorées + schéma de détail) ; **panneau détail dépliable** (citation + lien PDF + métadonnées
 + choix des niveaux) ; richesse « comme la carte de Steve ». Composants DS natifs (search-on-top,
@@ -216,7 +216,7 @@ juste ; blockers = wiring/séquencement, pas design). Fixes verrouillés (réver
    = incrément ultérieur.
 2. **Bundle** : `deck.gl` + `maplibre-gl` en **`peerDependencies`** de `geo-ui-svelte` ; tests WebGL = **Playwright**
    (jsdom ne rend pas le WebGL → les tests unitaires ne couvrent que la garde SSR + le DOM).
-3. **Abandonner le cull Canvas2D de graphify** (aucun code ne transfère ; concept → toggle de couches sur
+3. **Abandonner le cull Canvas2D de engram** (aucun code ne transfère ; concept → toggle de couches sur
    `movestart`/`idle`). Labels **GPU** (`symbol` MapLibre), pas DOM.
 4. **Découpler du DS non-livré** : binder **`AppChrome`** (réel aujourd'hui), PAS `@sentropic/app-shell`
    (private/incubation). geo livre des **légende/recherche/détail minimaux** (compose Drawer/Accordion/Search),
@@ -839,7 +839,7 @@ effectif** avant la reprise des jobs PV (voir Conséquence). Le flip ne repose n
 > record + la note `CLAUDE.md` + le test de non-ban, sans code de production.
 
 **Contexte.** geo possède l'acquisition des PV (ADR-0023), mais **aucun job PV geo n'appelle de LLM** aujourd'hui :
-`acquisition/src/pv-graphify-semantic-run.ts:6` est une extraction déterministe (« no model/backend is selected
+`acquisition/src/pv-engram-semantic-run.ts:6` est une extraction déterministe (« no model/backend is selected
 here ») ; seul l'OCR Mistral `/v1/ocr` intervient (ADR-0024). L'extraction LLM des PV tourne chez immo (refresh PV) ;
 son reversement vers geo est prévu **à terme, non priorisé**. Politique livrée par immo (radar-immobilier
 `origin/main` `813ffa6a`) :
@@ -899,7 +899,7 @@ pas modifié ; son test vérifie seulement que `gpt-6-astra` et `gemini-3.8-flas
 
 **Réfs.** ADR-0023 (geo possède les PV) · ADR-0024 (ban vision-chat Mistral) · ADR-0032 (PR #363, credential dans le
 pod) · radar-immobilier `813ffa6a` (fichiers ci-dessus) · `dde0e570` · `benchmark-v101b-2026-09-17.md` §1 ·
-`acquisition/src/pv-graphify-semantic-run.ts:6`.
+`acquisition/src/pv-engram-semantic-run.ts:6`.
 
 ## ADR-0035 — **Radar PV scraping and signal detection move to geo, as an s3-dag DAG (cross-repo ADR, lot L0)** · rejected · 2026-11-04
 
@@ -938,7 +938,7 @@ a paired radar PR.
   of 2026-09-25 (ADR-0034): "à terme on reversera les job de pv d'immo vers geo".
 - Radar still runs its own PV chain: CronJob `radar-refresh-pv` (`0 5,11,17,23 * * *`, one sequential pod,
   ~528 cities, at most 1 document per city per pass, keyring PVC singleton). Its live signals come from the
-  profile-driven LLM extraction, then the deterministic enrichment of `graphify-34-enrichment.ts` (`etape`,
+  profile-driven LLM extraction, then the deterministic enrichment of `engram-34-enrichment.ts` (`etape`,
   `instrument`) and the materialization in `graph-store.ts`; `api/src/services/exploitation/signals.ts` only
   feeds a count in the seed route (radar estimates, 2026-10-31). Kinds: `ppcmoi`, `derogation`,
   `cptaq-dezonage`, `residential-rezoning`, `intention`, `precedent`. Radar docs still claim PV acquisition and signal
@@ -957,7 +957,7 @@ a paired radar PR.
    |---|---|---|
    | detect, capture, text, extraction, removal-only verification | geo | one chain; geo's `pv-capture-backlog` is extended, no new chain |
    | reconcile into served PV events | geo | `SPEC_QC_ZONING_EVENTS_V2` (v2.1), `event_id = sha256(muni \| source_ref \| detection_anchor)` |
-   | signal detection | geo | radar's **live** path ported **unchanged**: profile-driven extraction with the shared profile (kinds, mandatory `evidenceRefs`, weak kinds capped, `needs_review`); radar's deterministic enrichment (`graphify-34-enrichment.ts`: `etape`, `instrument`) stays in radar for facets and vivier, and who derives `etape` in the contract is settled at L4 entry. `signals.ts` (seed route only) is not the reference |
+   | signal detection | geo | radar's **live** path ported **unchanged**: profile-driven extraction with the shared profile (kinds, mandatory `evidenceRefs`, weak kinds capped, `needs_review`); radar's deterministic enrichment (`engram-34-enrichment.ts`: `etape`, `instrument`) stays in radar for facets and vivier, and who derives `etape` in the contract is settled at L4 entry. `signals.ts` (seed route only) is not the reference |
    | join to lot, zone, role (no owner fields, Loi 25) | geo | after the Loi 25 decision on role |
    | canonical merge, facets, scoring, app | radar | radar stays the sole writer of its graph (`upsertGraphAtomic`); geo never writes it |
    | PV ontology profile | radar + geo, jointly | one versioned artifact with a digest; a change needs both conductors' review and a digest bump; the digest is pinned in every run identity. Engram supplies bundle and validation mechanics only |
@@ -1011,7 +1011,7 @@ a paired radar PR.
    | lot | content | rollback |
    |---|---|---|
    | L0 | this ADR; s3-dag canary on the existing PV chain (preprod bucket, runbook gates); paired radar doc PR; refresh-pv LLM baseline measured over 7 days (radar); hygiene below | n/a |
-   | L1 | radar to Engram 0.24.0 (+F-EN4); fix on purpose the stale `packageVersion: "0.18.0"` in the refresh run identity (`refresh-pv.ts:247`); shared profile v2.2 published with digest; geo graphify 0.17.1 PV profile aligned | repin Engram 0.21.2 |
+   | L1 | radar to Engram 0.24.0 (+F-EN4); fix on purpose the stale `packageVersion: "0.18.0"` in the refresh run identity (`refresh-pv.ts:247`); shared profile v2.2 published with digest; geo engram 0.17.1 PV profile aligned | repin Engram 0.21.2 |
    | L2 | F-CM1..F-CM3 in preprod with one Job; flag `REFRESH_LLM_TRANSPORT=gateway` | flag back to `keyring` |
    | L3 | `detect → capture → text` shadow on radar's 528 cities, one DAG per city | stop the DAG |
    | L4 | extraction to promotion shadow on the Q2 sample; `radar-pv-consume` dry-run | stop |
@@ -1041,7 +1041,7 @@ cities (82.4 %), 93 broken sources (17.6 %); 19 906 PDF sha on 436 cities.
   are reported as gains; geo city error rate ≤ 17.6 %, and no city radar reaches fails in geo on 2
   consecutive cycles; text-extraction success on common PDFs ≥ radar's.
 - **L4 parity** (Q2 sample + `radar-pv-consume` dry-run): geo signals vs radar's live path (profile-driven
-  extraction + `graphify-34-enrichment.ts`) on the same extraction give identical signals (kind, `event_id`, `evidenceRefs`), 100 %, as a golden test; v101b
+  extraction + `engram-34-enrichment.ts`) on the same extraction give identical signals (kind, `event_id`, `evidenceRefs`), 100 %, as a golden test; v101b
   benchmark primary ≥ 95/100 and within 5 points of radar's same-run score, fallback ≥ 85/100; Jaccard on
   `(event_id, kind)` ≥ 0.90 for `ppcmoi`, `derogation`, `cptaq-dezonage`, `residential-rezoning` and ≥ 0.80
   for `intention`, `precedent`, per-kind count gap ≤ 10 %; `evidenceRefs` on 100 % of signals; 0 orphaned

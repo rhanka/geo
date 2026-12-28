@@ -152,7 +152,7 @@
     </Stack>
 
     {#if data.collection && featureCount > 0}
-      <!-- Search on top (graphify-style), above the toolbar and the map. -->
+      <!-- Search on top (engram-style), above the toolbar and the map. -->
       <GeoSearch
         features={data.collection}
         keys={searchKeys}

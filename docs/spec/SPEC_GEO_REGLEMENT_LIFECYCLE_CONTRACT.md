@@ -30,7 +30,7 @@
 > `en_vigueur` = verbatim-ou-UNKNOWN, 3 états, §2.1) + refinement reglements (DATE keyée sur le
 > déclencheur légal publication-avis/certificat-MRC, PAS l'adoption, §2.1).
 > Décisions owner : Q3 (document_type), Q2 (reglement_number liste), en_vigueur (geo-cond).
-> Split GEO/IMMO validé i-arch, cohérent V34 + graphify 3.4. Ratification (GO LOT 1) :
+> Split GEO/IMMO validé i-arch, cohérent V34 + engram 3.4. Ratification (GO LOT 1) :
 > geo-cond→i-cond→owner.
 
 ## 0. Principe de séparation émission/dérivation (résout B2)

@@ -1,18 +1,18 @@
 /**
- * Build the real, durable PV Graphify universe.
+ * Build the real, durable PV Engram universe.
  *
  * The population is the CAS namespace itself, never a capture report row or a
  * URL.  Graphified documents are reconciled by the same immutable CAS key.
  * Capture manifests only supply a provisional municipal scope and source URL;
- * the Graphify runner still requires the owner to be printed in the PDF.
+ * the Engram runner still requires the owner to be printed in the PDF.
  *
  * This runner is S3 read-only.  It neither captures nor writes raw objects or
  * capture run records.
  *
  * Usage:
  *   NODE_OPTIONS=--dns-result-order=ipv4first AWS_MAX_ATTEMPTS=10 \
- *   npx tsx acquisition/src/pv-graphify-semantic-real-universe.ts \
- *     --out=work/coverage/pv-graphify-semantic-real-universe-YYYYMMDD-snapshot-01.json
+ *   npx tsx acquisition/src/pv-engram-semantic-real-universe.ts \
+ *     --out=work/coverage/pv-engram-semantic-real-universe-YYYYMMDD-snapshot-01.json
  */
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 
 import { CaptureRunHeaderSchema, parseManifestJsonl } from "../../packages/qc-sources/src/capture/index.js";
 
-import { selectBalancedPvControl } from "./lib/pv-graphify-control.js";
+import { selectBalancedPvControl } from "./lib/pv-engram-control.js";
 import { BUCKET, getBytes, listObjectEntries, objectHead, s3Client } from "./lib/s3.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -29,10 +29,10 @@ const ROOT = resolve(HERE, "..", "..");
 const COVERAGE = resolve(ROOT, "work", "coverage");
 const CAS_PREFIX = "raw/pv-index/cas/";
 const PV_RUNS_PREFIX = "capture/_runs/pv-";
-const BASE_SUMMARY = resolve(COVERAGE, "pv-graphify-semantic-all-20260728-summary.json");
+const BASE_SUMMARY = resolve(COVERAGE, "pv-engram-semantic-all-20260728-summary.json");
 const MAX_REPORT_BYTES = 5 * 1024 * 1024;
 const DEFAULT_BATCH_SIZE = 300;
-const REAL_BATCH_REPORT = /^pv-graphify-semantic-real-universe-\d{8}-batch-\d{2}(?:-part-\d+)?\.json$/u;
+const REAL_BATCH_REPORT = /^pv-engram-semantic-real-universe-\d{8}-batch-\d{2}(?:-part-\d+)?\.json$/u;
 const CAS_KEY = /^raw\/pv-index\/cas\/[a-f0-9]{64}\.pdf$/u;
 
 /**
@@ -42,18 +42,18 @@ const CAS_KEY = /^raw\/pv-index\/cas\/[a-f0-9]{64}\.pdf$/u;
  * its proven duplicate replays from the graph aggregate.
  */
 function isSupersededEarlyCheckpoint(name: string): boolean {
-  return /^pv-graphify-semantic-real-universe-20260729-batch-01-part-(?:0[2-9]|10)\.json$/u.test(name);
+  return /^pv-engram-semantic-real-universe-20260729-batch-01-part-(?:0[2-9]|10)\.json$/u.test(name);
 }
 
-interface GraphifyDocument {
+interface EngramDocument {
   readonly storage_key: string;
   /** Null only for legacy confirmed-only reports without a terminal outcome. */
   readonly outcome: string | null;
-  readonly graphify: { readonly exit_code: number; readonly nodes: number; readonly edges: number };
+  readonly engram: { readonly exit_code: number; readonly nodes: number; readonly edges: number };
 }
 
 interface IndexedGraph {
-  readonly documents: ReadonlyMap<string, GraphifyDocument>;
+  readonly documents: ReadonlyMap<string, EngramDocument>;
   readonly nodes: number;
   readonly edges: number;
 }
@@ -75,7 +75,7 @@ interface Candidate {
   readonly url?: string;
 }
 
-interface GraphifyCandidate extends Candidate {
+interface EngramCandidate extends Candidate {
   readonly slug: string;
   readonly municipality_name: string;
   readonly url: string;
@@ -127,7 +127,7 @@ function option(name: string): string | null {
 
 function parseArgs(): Args {
   const output = option("out");
-  if (output === null) throw new Error("--out=work/coverage/pv-graphify-semantic-real-universe-...json est requis");
+  if (output === null) throw new Error("--out=work/coverage/pv-engram-semantic-real-universe-...json est requis");
   const absolute = resolve(ROOT, output);
   if (!absolute.startsWith(`${ROOT}/`)) throw new Error("--out doit rester dans le dépôt");
   const batchRaw = option("batch-size") ?? String(DEFAULT_BATCH_SIZE);
@@ -144,17 +144,17 @@ function readSmallJson(path: string): unknown {
   return JSON.parse(readFileSync(path, "utf8")) as unknown;
 }
 
-function parseGraphifyDocument(value: unknown, where: string): GraphifyDocument {
+function parseEngramDocument(value: unknown, where: string): EngramDocument {
   if (!isRecord(value)) throw new Error(`${where} doit être un objet`);
-  const graphify = value.graphify;
-  if (!isRecord(graphify)) throw new Error(`${where}.graphify doit être un objet`);
+  const engram = value.engram;
+  if (!isRecord(engram)) throw new Error(`${where}.engram doit être un objet`);
   return {
     storage_key: requiredString(value, "storage_key", where),
     outcome: value.outcome === undefined ? null : requiredString(value, "outcome", where),
-    graphify: {
-      exit_code: requiredInteger(graphify, "exit_code", `${where}.graphify`),
-      nodes: requiredInteger(graphify, "nodes", `${where}.graphify`),
-      edges: requiredInteger(graphify, "edges", `${where}.graphify`),
+    engram: {
+      exit_code: requiredInteger(engram, "exit_code", `${where}.engram`),
+      nodes: requiredInteger(engram, "nodes", `${where}.engram`),
+      edges: requiredInteger(engram, "edges", `${where}.engram`),
     },
   };
 }
@@ -167,8 +167,8 @@ function supersededKeys(report: Record<string, unknown>, where: string): Readonl
   return new Set(values);
 }
 
-function mergeGraphifyReport(
-  documents: Map<string, GraphifyDocument>,
+function mergeEngramReport(
+  documents: Map<string, EngramDocument>,
   value: unknown,
   where: string,
 ): void {
@@ -176,7 +176,7 @@ function mergeGraphifyReport(
   const supersedes = supersededKeys(value, where);
   const reportKeys = new Set<string>();
   for (const [index, raw] of requiredArray(value, "documents", where).entries()) {
-    const document = parseGraphifyDocument(raw, `${where}.documents[${index}]`);
+    const document = parseEngramDocument(raw, `${where}.documents[${index}]`);
     if (!CAS_KEY.test(document.storage_key)) throw new Error(`${where}: clé CAS PV invalide: ${document.storage_key}`);
     if (documents.has(document.storage_key) && !supersedes.has(document.storage_key)) {
       // A resumed real-universe checkpoint can replay a CAS already present in
@@ -184,8 +184,8 @@ function mergeGraphifyReport(
       // report line: retain one successful graph if either attempt produced
       // one, otherwise retain the first documented absence/failure.
       const previous = documents.get(document.storage_key)!;
-      const previousIndexed = previous.graphify.exit_code === 0 && previous.graphify.nodes > 0;
-      const currentIndexed = document.graphify.exit_code === 0 && document.graphify.nodes > 0;
+      const previousIndexed = previous.engram.exit_code === 0 && previous.engram.nodes > 0;
+      const currentIndexed = document.engram.exit_code === 0 && document.engram.nodes > 0;
       if (!previousIndexed && currentIndexed) documents.set(document.storage_key, document);
       reportKeys.add(document.storage_key);
       continue;
@@ -198,41 +198,41 @@ function mergeGraphifyReport(
   }
 }
 
-function successfulGraph(documents: ReadonlyMap<string, GraphifyDocument>): IndexedGraph {
+function successfulGraph(documents: ReadonlyMap<string, EngramDocument>): IndexedGraph {
   let nodes = 0;
   let edges = 0;
-  const indexed = new Map<string, GraphifyDocument>();
+  const indexed = new Map<string, EngramDocument>();
   for (const [key, document] of documents) {
     if (document.outcome !== null && document.outcome !== "INDEXED") continue;
-    if (document.graphify.exit_code !== 0 || document.graphify.nodes === 0) continue;
+    if (document.engram.exit_code !== 0 || document.engram.nodes === 0) continue;
     indexed.set(key, document);
-    nodes += document.graphify.nodes;
-    edges += document.graphify.edges;
+    nodes += document.engram.nodes;
+    edges += document.engram.edges;
   }
   return { documents: indexed, nodes, edges };
 }
 
 function baseGraph(): IndexedGraph {
   const summary = readSmallJson(BASE_SUMMARY);
-  if (!isRecord(summary) || summary.contract !== "pv-graphify-semantic-all-summary/v1") {
-    throw new Error("agrégat PV Graphify historique invalide");
+  if (!isRecord(summary) || summary.contract !== "pv-engram-semantic-all-summary/v1") {
+    throw new Error("agrégat PV Engram historique invalide");
   }
   const indexedExpected = requiredInteger(summary, "indexed_pvs", relative(ROOT, BASE_SUMMARY));
   const graph = summary.graph;
-  if (!isRecord(graph)) throw new Error("agrégat PV Graphify historique: graph invalide");
+  if (!isRecord(graph)) throw new Error("agrégat PV Engram historique: graph invalide");
   const expectedNodes = requiredInteger(graph, "nodes", "summary.graph");
   const expectedEdges = requiredInteger(graph, "edges", "summary.graph");
-  const documents = new Map<string, GraphifyDocument>();
+  const documents = new Map<string, EngramDocument>();
   for (const [index, relativePath] of requiredArray(summary, "source_reports", "summary").entries()) {
     if (typeof relativePath !== "string") throw new Error(`summary.source_reports[${index}] invalide`);
     const path = resolve(ROOT, relativePath);
-    if (!path.startsWith(`${ROOT}/`)) throw new Error(`rapport Graphify hors dépôt: ${relativePath}`);
-    mergeGraphifyReport(documents, readSmallJson(path), relativePath);
+    if (!path.startsWith(`${ROOT}/`)) throw new Error(`rapport Engram hors dépôt: ${relativePath}`);
+    mergeEngramReport(documents, readSmallJson(path), relativePath);
   }
   const indexed = successfulGraph(documents);
   if (indexed.documents.size !== indexedExpected || indexed.nodes !== expectedNodes || indexed.edges !== expectedEdges) {
     throw new Error(
-      `agrégat PV Graphify historique non réconcilié: ` +
+      `agrégat PV Engram historique non réconcilié: ` +
       `indexés=${indexed.documents.size}/${indexedExpected}, noeuds=${indexed.nodes}/${expectedNodes}, arêtes=${indexed.edges}/${expectedEdges}`,
     );
   }
@@ -246,7 +246,7 @@ function currentGraph(): IndexedGraph {
     .filter((name) => REAL_BATCH_REPORT.test(name))
     .filter((name) => !isSupersededEarlyCheckpoint(name))
     .sort((left, right) => left.localeCompare(right));
-  for (const name of batchReports) mergeGraphifyReport(documents, readSmallJson(resolve(COVERAGE, name)), `work/coverage/${name}`);
+  for (const name of batchReports) mergeEngramReport(documents, readSmallJson(resolve(COVERAGE, name)), `work/coverage/${name}`);
   return successfulGraph(documents);
 }
 
@@ -397,7 +397,7 @@ async function main(): Promise<void> {
   const candidates = unindexedKeys
     .map((key) => candidateFor(key, observations.observations.get(key) ?? [], names))
     .sort((left, right) => left.storage_key.localeCompare(right.storage_key));
-  const ready = candidates.filter((candidate): candidate is GraphifyCandidate => candidate.source_status === "READY");
+  const ready = candidates.filter((candidate): candidate is EngramCandidate => candidate.source_status === "READY");
   const batch = unindexedKeys.length === 0
     ? []
     : selectBalancedPvControl(ready, Math.min(args.batchSize, ready.length));
@@ -410,7 +410,7 @@ async function main(): Promise<void> {
   const appendedDuringInventory = after.filter((entry) => !beforeKeys.has(entry.key)).length;
 
   const snapshot = {
-    contract: "pv-graphify-semantic-real-universe/v1",
+    contract: "pv-engram-semantic-real-universe/v1",
     generated_at: new Date().toISOString(),
     population: {
       bucket: BUCKET,
@@ -422,7 +422,7 @@ async function main(): Promise<void> {
       objects_appended_during_inventory: appendedDuringInventory,
     },
     indexed_graph: {
-      source: "work/coverage/pv-graphify-semantic-all-20260728-summary.json + pv-graphify-semantic-real-universe-*-batch-*.json",
+      source: "work/coverage/pv-engram-semantic-all-20260728-summary.json + pv-engram-semantic-real-universe-*-batch-*.json",
       indexed_pvs: graph.documents.size,
       nodes: graph.nodes,
       edges: graph.edges,
@@ -430,7 +430,7 @@ async function main(): Promise<void> {
     },
     real_universe: {
       unindexed_pvs: unindexedKeys.length,
-      ready_for_graphify: ready.length,
+      ready_for_engram: ready.length,
       no_terminal_pv_manifest: candidates.filter((candidate) => candidate.source_status === "NO_TERMINAL_PV_MANIFEST").length,
       ambiguous_manifest_scope: candidates.filter((candidate) => candidate.source_status === "AMBIGUOUS_MANIFEST_SCOPE").length,
       documents: candidates,
@@ -451,7 +451,7 @@ async function main(): Promise<void> {
     durable_cas_pvs: casKeys.length,
     indexed_pvs: graph.documents.size,
     real_universe: unindexedKeys.length,
-    ready_for_graphify: ready.length,
+    ready_for_engram: ready.length,
     selected_documents: batch.length,
   }));
   if (unindexedKeys.length === 0) {

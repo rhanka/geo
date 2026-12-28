@@ -1,5 +1,5 @@
 /**
- * Freeze the remaining CAS keys that have no durable Graphify verdict.
+ * Freeze the remaining CAS keys that have no durable Engram verdict.
  *
  * This is deliberately a local, read-only reconciliation: it never contacts
  * S3, captures a document, or writes outside the requested coverage report.
@@ -9,8 +9,8 @@
  * CAS key.
  *
  * Usage:
- *   npx tsx acquisition/src/pv-graphify-semantic-unverdict-list.ts \
- *     --out=work/coverage/pv-graphify-semantic-real-universe-20260729-unverdict-list-01.json
+ *   npx tsx acquisition/src/pv-engram-semantic-unverdict-list.ts \
+ *     --out=work/coverage/pv-engram-semantic-real-universe-20260729-unverdict-list-01.json
  */
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
@@ -20,15 +20,15 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..", "..");
 const COVERAGE = resolve(ROOT, "work", "coverage");
-const SNAPSHOT = resolve(COVERAGE, "pv-graphify-semantic-real-universe-20260729-snapshot-01.json");
+const SNAPSHOT = resolve(COVERAGE, "pv-engram-semantic-real-universe-20260729-snapshot-01.json");
 const MAX_REPORT_BYTES = 5 * 1024 * 1024;
 const CAS_KEY = /^raw\/pv-index\/cas\/[a-f0-9]{64}\.pdf$/u;
-const REAL_BATCH_REPORT = /^pv-graphify-semantic-real-universe-\d{8}-batch-\d{2}(?:-part-\d+)?\.json$/u;
+const REAL_BATCH_REPORT = /^pv-engram-semantic-real-universe-\d{8}-batch-\d{2}(?:-part-\d+)?\.json$/u;
 const OUTCOMES = new Set([
   "INDEXED",
   "OWNER_NOT_CONFIRMED",
   "CONTAMINATION_OWNER_MISMATCH",
-  "GRAPHIFY_FAILED",
+  "ENGRAM_FAILED",
   "DOCUMENT_READ_OR_TEXT_EXTRACTION_FAILED",
   "UNKNOWN_NO_TERMINAL_PV_MANIFEST",
   "UNKNOWN_AMBIGUOUS_MANIFEST_SCOPE",
@@ -137,7 +137,7 @@ function writeImmutableJson(path: string, value: unknown): void {
 function main(): void {
   const output = outputPath();
   const snapshot = readSmallJson(SNAPSHOT);
-  if (!isRecord(snapshot) || snapshot.contract !== "pv-graphify-semantic-real-universe/v1") {
+  if (!isRecord(snapshot) || snapshot.contract !== "pv-engram-semantic-real-universe/v1") {
     throw new Error(`${relative(ROOT, SNAPSHOT)}: contrat d'univers invalide`);
   }
   const population = snapshot.population;
@@ -172,7 +172,7 @@ function main(): void {
     .sort((left, right) => left.localeCompare(right));
   for (const name of reportNames) {
     const report = readSmallJson(resolve(COVERAGE, name));
-    if (!isRecord(report) || report.contract !== "pv-graphify-semantic-control/v1") {
+    if (!isRecord(report) || report.contract !== "pv-engram-semantic-control/v1") {
       throw new Error(`work/coverage/${name}: contrat de rapport invalide`);
     }
     for (const [index, raw] of requiredArray(report, "documents", `work/coverage/${name}`).entries()) {
@@ -201,12 +201,12 @@ function main(): void {
     ]),
   );
   const report = {
-    contract: "pv-graphify-semantic-unverdict-list/v1",
+    contract: "pv-engram-semantic-unverdict-list/v1",
     generated_at: new Date().toISOString(),
     universe_report: relative(ROOT, SNAPSHOT),
     verdict_sources: {
       snapshot_indexed_graph: "snapshot.indexed_graph.storage_keys",
-      batch_report_pattern: "pv-graphify-semantic-real-universe-*-batch-*.json",
+      batch_report_pattern: "pv-engram-semantic-real-universe-*-batch-*.json",
       batch_reports: reportNames,
       batch_report_inventory_sha256: createHash("sha256").update(JSON.stringify(reportNames)).digest("hex"),
     },

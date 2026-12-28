@@ -28,7 +28,7 @@ Events are detected from the FULL source, not just avis-publics:
 - avis-publics (municipal notices)
 - PV corps (council-minutes body — secondary/annex points; the immo finding #368 anti-silence)
 - CPTAQ (agricultural de-zoning) → `type=cptaq` (geo already has 48 category=cptaq)
-- YouTube council sessions via graphify transcription → detect zoning events in transcript
+- YouTube council sessions via engram transcription → detect zoning events in transcript
 immo keeps ONLY the Steve relevance filtering on these events.
 
 ## Dossier grouping vs revision (A3 — confirmed)
@@ -138,7 +138,7 @@ Per event:
 - dedup: shared — geo dedups at source + stable key; immo does upsert/non-repetition in presentation.
 - PV source stubs: geo (acquisition).
 
-## Recall gate before immo unplugs its graphify event extraction
+## Recall gate before immo unplugs its engram event extraction
 Sample of 5-8 cities where immo has rich DesignationEvents; geo serves qc-zoning-events;
 compare event-set recall by natural key; target ≥95%, geo NAMES the misses. immo does NOT
 unplug until ≥95%. Proposed sample: saint-raymond (verifies HC→Compton fix) + saint-stanislas

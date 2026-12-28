@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..", "..");
 const COVERAGE = resolve(ROOT, "work", "coverage");
-const SUMMARY_PATH = resolve(COVERAGE, "pv-graphify-semantic-all-20260728-summary.json");
+const SUMMARY_PATH = resolve(COVERAGE, "pv-engram-semantic-all-20260728-summary.json");
 const OUTPUT_PATH = resolve(COVERAGE, "pv-municipality-integrity-audit-20260729.json");
 const SAMPLE_SIZE = 20;
 const MAX_READ_BYTES = 5_000_000;
@@ -180,9 +180,9 @@ function main(): void {
   const report = {
     contract: "pv-municipality-integrity-audit/v1",
     generated_at: new Date().toISOString(),
-    mode: "read-only-local-graphify-inputs",
+    mode: "read-only-local-engram-inputs",
     input: {
-      summary: "work/coverage/pv-graphify-semantic-all-20260728-summary.json",
+      summary: "work/coverage/pv-engram-semantic-all-20260728-summary.json",
       source_reports: sourceReports,
       maximum_read_bytes: MAX_READ_BYTES,
       deterministic_sampling: SAMPLE_SEED,

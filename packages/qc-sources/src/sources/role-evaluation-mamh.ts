@@ -79,7 +79,7 @@ export interface RoleEvaluationMamhOptions {
   readonly codeMamh: string;
   /** Rôle year; defaults to the committed corpus year (2026). */
   readonly year?: string;
-  /** City slug carried on the RawDocument (per-city graphify project, D1). */
+  /** City slug carried on the RawDocument (per-city engram project, D1). */
   readonly city?: string;
   readonly fetchImpl?: FetchLike;
   readonly timeoutMs?: number;

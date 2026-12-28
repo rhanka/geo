@@ -2,7 +2,7 @@
 
 > **But.** Carte **autoritaire** path → workpackage → lane, pour que les lanes s'adressent
 > **par le registre, jamais par inférence de nom/chemin**. Corrige le défaut d'adressage
-> systématique (ex. « renderer » résolu vers la lane *graphify* par homonymie, 2026-09).
+> systématique (ex. « renderer » résolu vers la lane *engram* par homonymie, 2026-09).
 > Compagnon d'[ADR-0022] (définitions WP) et d'[ADR-0001] (gouvernance-en-fichiers).
 >
 > **Mapping ratifié par geo-cond** (RACI, à la revue de cette PR). **Format + record tenu par geo-archi** (wp6).

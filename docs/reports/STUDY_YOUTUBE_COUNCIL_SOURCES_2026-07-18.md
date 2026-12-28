@@ -13,11 +13,11 @@ adapter must **not** be used in production.
 
 This study is an evidence-based architecture recommendation, not legal advice.
 No council channel, YouTube API credential, caption, video, audio download, or
-Graphify service was invoked for it.
+Engram service was invoked for it.
 
 The local code is a useful, mocked prototype but has no production consumer. It
 uses an undocumented caption URL, falls back to downloading audio with `yt-dlp`,
-and discards VTT timecodes. Graphify is a proposed typed-linking capability, not
+and discards VTT timecodes. Engram is a proposed typed-linking capability, not
 verified transcript infrastructure. The safe next action is a governance and
 schema decision, followed at most by a metadata-only discovery pilot using the
 documented Data API. It must not fetch captions, audio, or video.
@@ -35,12 +35,12 @@ platform constraints, not permission for a specific municipal publisher.
 | --- | --- | --- |
 | Acquisition and neutral semantics | v2 assigns all acquisition, including YouTube, to geo; 4A assigns detection/classification, exact resolution, and serving to geo | **geo** owns qualification, source/candidate ledger, neutral event identity, exact zone resolution, and atomic collection emission. |
 | Product and graph writes | v2 says immo reads OGC and is the sole graph writer; 4A keeps Steve UI/filter/scoring in immo | **immo** consumes complete collections and derives Steve relevance; it does not acquire/transcribe sources. |
-| Entity extraction/linking | `SPEC_GRAPHIFY_TYPED_LINKING_CAPABILITY.md` is a proposal awaiting Graphify maintainer feasibility and says Graphify stops at typed occurrences, links, and measures | **Graphify**, if accepted, may return versioned/evidenced occurrences only. It does not own source access, event semantics, geography, identity, retention, or serving. |
+| Entity extraction/linking | `SPEC_ENGRAM_TYPED_LINKING_CAPABILITY.md` is a proposal awaiting Engram maintainer feasibility and says Engram stops at typed occurrences, links, and measures | **Engram**, if accepted, may return versioned/evidenced occurrences only. It does not own source access, event semantics, geography, identity, retention, or serving. |
 | Local YouTube code | `packages/qc-sources/src/sources/youtube-seances.ts` exports v0.1.0; repository search finds no runtime consumer and tests inject mocks | `@sentropic/qc-sources` has an **unintegrated prototype**, not an approved source. |
 | Raw persistence | `RawDocument.ts` content-addresses bytes by SHA-256 and has minimal adapter provenance | It does not establish permitted access, timed evidence, provider/model version, or expiry/deletion. |
 
-There is no local evidence of a Graphify transcript API, transcript artifact,
-quota, model/provider, ownership commitment, or retention policy. `.graphify/`
+There is no local evidence of a Engram transcript API, transcript artifact,
+quota, model/provider, ownership commitment, or retention policy. `.engram/`
 contains agent cursor/fact files only.
 
 ### V2 identity contradiction
@@ -79,7 +79,7 @@ first mention, while transcript text and cue placement can later change.
 
 `voxtral-transcriber.ts` proves only that an audio file can be sent to Mistral
 when `MISTRAL_API_KEY` is present. It neither proves audio-download rights nor
-creates transcript version provenance, and it is not Graphify evidence.
+creates transcript version provenance, and it is not Engram evidence.
 
 These are not “fixed” here. Turning them into a crawler before the decisions
 below would create an unapproved content-ingest path.
@@ -138,13 +138,13 @@ export interface TranscriptRevision {
   readonly origin:
     | "municipality-supplied-transcript"
     | "youtube-caption-authorized"
-    | "graphify";
+    | "engram";
   readonly revisionId: string;             // sha256:<time-coded source bytes>
   readonly capturedAt: string;
   readonly language: string;
   readonly format: "webvtt" | "srt" | "json-segments";
   readonly timedTextSha256: string;
-  readonly provider?: string;              // required for ASR/Graphify
+  readonly provider?: string;              // required for ASR/Engram
   readonly model?: string;
   readonly modelVersion?: string;
   readonly accessAuthorizationRef: string; // approval reference, never secret
@@ -182,7 +182,7 @@ PDF compatibility. Keep `provenance.source_span` as a display summary, but
 store the full time range/revision separately under the approved retention
 policy.
 
-Graphify may populate `origin: "graphify"` only after it offers an immutable
+Engram may populate `origin: "engram"` only after it offers an immutable
 run/profile version, model/provider provenance where applicable, time-coded
 source units, verbatim relocation, and retention/access assertions. The current
 proposal does not establish those properties.
@@ -203,7 +203,7 @@ ledger until every gate passes.
 | 6 — corroboration | Independently compare PV/avis/bylaw where available; second review for unexplained source-only candidate | Keep in review ledger. A later official source revises payload, not ID. |
 | 7 — serving | Validate identity/evidence, versions/tombstones, whole-city completeness, immo compatibility | Do not write `complete:true`. |
 
-Graphify can assist recall only at Gates 3/5 after it has its own versioned,
+Engram can assist recall only at Gates 3/5 after it has its own versioned,
 measured contract. The 4A recall/precision split remains mandatory.
 
 ## Recall/precision protocol against PV/avis
@@ -267,7 +267,7 @@ Official documentation read 2026-07-18 reports:
 | `videos.list` | 1 unit; `snippet.channelId`, ETag | Verify each candidate belongs to pinned channel. |
 | `captions.list` | 50 units; authorization required | Current key-only call is not operable as caption strategy. |
 | `captions.download` | authorization (`youtube.force-ssl`); may 403 | Content retrieval needs a separate approval/authorization path. |
-| `/api/timedtext`, `yt-dlp`, Voxtral, Graphify | no permitted/owned production path or price evidenced for this work | Treat cost as unknown; do not estimate or spend. |
+| `/api/timedtext`, `yt-dlp`, Voxtral, Engram | no permitted/owned production path or price evidenced for this work | Treat cost as unknown; do not estimate or spend. |
 
 A future authorized metadata client needs per-run page/request budgets, channel
 rate limits, classified 400/401/403/404/429/5xx outcomes, bounded retries that
@@ -281,7 +281,7 @@ configuration.
 ### 0. Governance, no content
 
 Record channel/source authorization, transcript route, legal/privacy owner,
-retention schedule, Graphify contract/version, and joint geo/immo schema
+retention schedule, Engram contract/version, and joint geo/immo schema
 approval. Disable current content paths for production.
 
 Exit: decision evidence, not an API key. Rollback: no content exists.
@@ -311,7 +311,7 @@ behind a source feature flag; no YouTube events served.
 Implement exactly one approved origin (municipality-supplied export or
 authorized documented API). Capture time-coded bytes, access reference, hash,
 expiry, and bounded evidence. Write neutral candidates to a review ledger only.
-Graphify is optional only after meeting the proposed provenance contract.
+Engram is optional only after meeting the proposed provenance contract.
 
 Exit: human pilot verification and retention/delete drill. Rollback: disable
 source config and purge content according to policy.
@@ -345,7 +345,7 @@ dropping a previously served identity.
 4. Persist source ref/anchor and reject any event whose recomputed ID differs;
    a new transcript revision cannot mint an automatic new identity.
 5. Reject unsupported origins (`/api/timedtext`, audio/video download,
-   unapproved Graphify) before any content/network action.
+   unapproved Engram) before any content/network action.
 6. Classify authorization, 403/404/429, timeout, quota exhaustion, and source
    deletion with bounded, non-fallback outcomes.
 7. Require every evidence time range and quote to relocate in its transcript
@@ -371,7 +371,7 @@ and policy gate, never ordinary CI.
 | YT-2 | Is channel-owner OAuth acceptable, or must transcripts be supplied by the municipality? | geo, municipality, legal | **blocking** |
 | YT-3 | What inventory and retention/deletion schedule covers raw text, metadata, CAS, excerpts, and indexes? | legal/privacy, geo storage owner | **blocking** |
 | YT-4 | Resolve v2 identity conflict and approve persistent source/anchor/generic URL/transcript schema. | geo + immo | **blocking for schema** |
-| YT-5 | Does Graphify provide a versioned time-coded permission-aware contract, and who owns cost/reliability? | Graphify maintainer + geo | **unknown / blocking for Graphify path** |
+| YT-5 | Does Engram provide a versioned time-coded permission-aware contract, and who owns cost/reliability? | Engram maintainer + geo | **unknown / blocking for Engram path** |
 | YT-6 | What precision floor, review policy, and source-only-event policy supplement 95% recall? | geo + immo product | **open** |
 | YT-7 | Which pilot cities have independent PV/avis baseline and approved channel evidence? | geo acquisition | **open** |
 | YT-8 | Is the existing committed verbatim caption fixture acceptable under the selected retention/licensing policy? | legal/privacy + repository owner | **open** |

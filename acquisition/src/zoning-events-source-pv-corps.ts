@@ -1,9 +1,9 @@
 /**
  * First zoning-event source adapter: captured PV / ordre-du-jour material
- * already semantic-indexed by `pv-graphify-semantic`.
+ * already semantic-indexed by `pv-engram-semantic`.
  *
  * Reports contain the original document URL, immutable CAS source identity,
- * Graphify citations, regulations and served-zone-aware zone citations.  This
+ * Engram citations, regulations and served-zone-aware zone citations.  This
 * adapter deliberately accepts a candidate only from a single verbatim
 * citation declaring a neutral zoning-event marker, or from a bounded
 * regulation-to-zone adjacency whose two citations remain verbatim.  It does
@@ -20,7 +20,7 @@ import { classifyMunicipalZoningEventType } from "./zoning-events-type-classific
 
 const ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const COVERAGE = resolve(ROOT, "work", "coverage");
-const GRAPHIFY_REPORT = /^pv-graphify-semantic-real-universe-\d{8}-batch-\d{2}(?:-part-\d+)?\.json$/u;
+const ENGRAM_REPORT = /^pv-engram-semantic-real-universe-\d{8}-batch-\d{2}(?:-part-\d+)?\.json$/u;
 
 interface Citation {
   readonly source_location: string;
@@ -41,7 +41,7 @@ interface ReportDocument {
   readonly entities: Record<string, readonly Entity[]>;
 }
 
-export interface PvCorpsGraphifySemanticAdapterOptions {
+export interface PvCorpsEngramSemanticAdapterOptions {
   /** Injectable for unit tests; production discovers all committed reports. */
   readonly reportPaths?: readonly string[];
 }
@@ -95,14 +95,14 @@ function loadReportDocuments(path: string): ReportDocument[] {
 
 function defaultReportPaths(): string[] {
   return readdirSync(COVERAGE)
-    .filter((name) => GRAPHIFY_REPORT.test(name))
+    .filter((name) => ENGRAM_REPORT.test(name))
     .map((name) => resolve(COVERAGE, name))
     .sort((left, right) => left.localeCompare(right));
 }
 
 function typeFromVerbatim(quote: string): ZoningEventType | null {
   const type = classifyMunicipalZoningEventType(quote);
-  // A Graphify entity is not itself a decision heading.  Preserve this
+  // A Engram entity is not itself a decision heading.  Preserve this
   // adapter's existing event-selection boundary: a vague entity does not
   // become a synthetic event merely because the classifier calls it `autre`.
   return type === "autre" ? null : type;
@@ -129,11 +129,11 @@ function lineFromLocation(location: string): number | null {
 }
 
 function stableAnchor(document: ReportDocument, citation: Citation): string {
-  // Source CAS + Graphify's intrinsic source locator + hash of the exact quote.
+  // Source CAS + Engram's intrinsic source locator + hash of the exact quote.
   // Unlike an array index, it survives report reordering and keeps identity tied
   // to the source wording that licensed this candidate.
   const quoteHash = createHash("sha256").update(citation.quote, "utf8").digest("hex");
-  return `pv-graphify:${document.storage_key}:${citation.source_location}:${quoteHash}`;
+  return `pv-engram:${document.storage_key}:${citation.source_location}:${quoteHash}`;
 }
 
 function candidatesFromDocument(document: ReportDocument): DetectedEventCandidate[] {
@@ -160,7 +160,7 @@ function candidatesFromDocument(document: ReportDocument): DetectedEventCandidat
     }
   }
 
-  // Graphify keeps the source locations of the two semantic facts separately:
+  // Engram keeps the source locations of the two semantic facts separately:
   // a Regulation heading can be on line N and its zone list on N+1/N+2.  Join
   // only that bounded, verbatim adjacency — never merely co-occurrence in a
   // PDF — to recognize a zoning *projet de règlement*.  This is specifically
@@ -200,16 +200,16 @@ function candidatesFromDocument(document: ReportDocument): DetectedEventCandidat
 }
 
 /**
- * Read committed Graphify semantic reports and expose only source-verbatim
+ * Read committed Engram semantic reports and expose only source-verbatim
  * zoning candidates.  It does not fetch or recapture URLs, and it does not
  * emit candidates from a filename, an immo handoff, or an inferred title.
  */
-export function pvCorpsGraphifySemanticAdapter(
-  options: PvCorpsGraphifySemanticAdapterOptions = {},
+export function pvCorpsEngramSemanticAdapter(
+  options: PvCorpsEngramSemanticAdapterOptions = {},
 ): ZoningEventSourceAdapter {
   const reports = options.reportPaths ?? defaultReportPaths();
   return {
-    name: "pv-corps-graphify-semantic",
+    name: "pv-corps-engram-semantic",
     async detect(citySlug) {
       const found = reports
         .flatMap(loadReportDocuments)

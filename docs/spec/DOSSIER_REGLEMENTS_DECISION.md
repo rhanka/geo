@@ -125,7 +125,7 @@ vérifié ; saint-raymond **924-26** → `ff222f57` vérifié — **divergent du
 
 **Attention (résolution (b), §4.1-R)** : « la pile existe dans le graphe riche » est vrai **pour les
 events porteurs d'edge** — soit **36/137** ; **101/137 n'ont pas d'edge `derived_from`** (jamais
-émis par graphify). La complétude du graphe riche est donc **partielle**, pas acquise.
+émis par engram). La complétude du graphe riche est donc **partielle**, pas acquise.
 
 ## §1.4 Deux classes d'ancre — pas une
 
@@ -199,7 +199,7 @@ fantôme.
 ## §2.4-bis ⟪RÉSOLUTION (b)⟫ La lignée non-droppable a TROIS moitiés — gate de complétude producteur
 
 **[FACT — résolution post-passes, geo-archi, mesuré]** Sur la cohorte de 137 events :
-**101/137 n'ont AUCUN edge `derived_from`** — graphify ne l'a **jamais émis** pour eux ;
+**101/137 n'ont AUCUN edge `derived_from`** — engram ne l'a **jamais émis** pour eux ;
 **36/137** sont edge-linked. Conséquence structurelle :
 
 > La lignée non-droppable ne tient pas en deux moitiés (« geo sert X ⟺ immo projette X ») mais en
@@ -209,7 +209,7 @@ fantôme.
 **Model B (patch de projection immo) ne peut pas matérialiser un edge qui n'existe pas** : sa
 portée est bornée aux events dont le graphe riche contient déjà l'edge. Les 101 unlinked ne sont
 récupérables que **côté producteur**. → **Model A doit inclure une GATE DE COMPLÉTUDE PRODUCTEUR** :
-geo (graphify) émet l'edge `derived_from` pour **TOUS** les events, et le gate track vérifie
+geo (engram) émet l'edge `derived_from` pour **TOUS** les events, et le gate track vérifie
 0 event sans edge (ou un `no-edge:<raison>` de partition fermée) avant de déclarer A livré.
 
 **Articulation avec les comptes des passes** : les passes portaient « 71/137 corrigés
@@ -379,7 +379,7 @@ que 18 PV ciblés.
 
 #### (b) 3ᵉ couche : COMPLÉTUDE-PRODUCTEUR
 
-**[FACT — résolution geo-archi, mesuré]** **101/137 events sans edge `derived_from`** (graphify ne
+**[FACT — résolution geo-archi, mesuré]** **101/137 events sans edge `derived_from`** (engram ne
 l'a jamais émis) ; 36 edge-linked. Détail en §2.4-bis. Conséquences pour la décision :
 
 - la lignée non-droppable a **TROIS moitiés** (producteur ÉMET ⟺ projection MATÉRIALISE ⟺ nœud
@@ -453,7 +453,7 @@ Périmètre A, tel que borné par la ratification + les résolutions :
    A-STRICT-CLEAN — pas de recapture massive). *(résolution (a))*
 5. **Construction des 3 émetteurs de reçus** (`zoning-event-pv-link-receipt/v1`,
    `pv-text-extraction-receipt/v1`, `source-no-match/v1`). *(résolution (a))*
-6. **Gate de complétude producteur** : graphify émet `derived_from` pour TOUS les events
+6. **Gate de complétude producteur** : engram émet `derived_from` pour TOUS les events
    (0 unlinked sans raison de partition fermée). *(résolution (b))*
 7. **Peuplement + service** de `qc-zoning-events` ; discriminant severance/absence servi
    (partition fermée, flag « source amont non-projetée ici ») ; jointure base↔amendement.
@@ -517,7 +517,7 @@ La décision est ratifiée ; elle serait à re-présenter à l'owner si :
 3. **La capture des 18 PV révèle un mur** (sources non-captables depuis IP datacenter) — improbable
    au vu du profil PV, mais 18/18 est un critère E3 mesurable ; un échec partiel durable se
    re-présente avec les faits.
-4. **La gate de complétude producteur révèle un coût graphify hors de proportion** (les 101
+4. **La gate de complétude producteur révèle un coût engram hors de proportion** (les 101
    unlinked exigent une refonte d'extraction, pas une émission d'edge) — le chiffrage
    actuel de ce poste est `unknown` ; un dépassement majeur se re-présente.
 

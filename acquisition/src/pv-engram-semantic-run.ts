@@ -1,13 +1,13 @@
 /**
- * Deterministic PV → Graphify runner.
+ * Deterministic PV → Engram runner.
  *
  * The PDF is used only as the captured source from which `pdftotext -layout`
  * materializes a local text input. All semantic assertions come from that text
- * through `lib/pv-graphify-semantic.ts`; no model/backend is selected here.
+ * through `lib/pv-engram-semantic.ts`; no model/backend is selected here.
  *
  * Usage (S3 runs must retain these two environment values):
  *   NODE_OPTIONS=--dns-result-order=ipv4first AWS_MAX_ATTEMPTS=10 \
- *   npx tsx src/pv-graphify-semantic-run.ts --control=20
+ *   npx tsx src/pv-engram-semantic-run.ts --control=20
  *
  * The default control cycles through every available municipality. This keeps
  * the municipal distribution as even as the eligible population permits.
@@ -25,15 +25,15 @@ import { GetObjectCommand } from "@aws-sdk/client-s3";
 import {
   extractPvSemantic,
   printedMunicipalityOwners,
-  type GraphifySemanticExtraction,
+  type EngramSemanticExtraction,
   type MunicipalityGazetteerEntry,
   type MunicipalLotGazetteer,
   type MunicipalZoneGazetteer,
   analyzeZoneGazetteerMatchMode,
   type ZoneGazetteerMatchPolicy,
-} from "./lib/pv-graphify-semantic.js";
-import { selectBalancedPvControl, selectPvControlBatch } from "./lib/pv-graphify-control.js";
-import { readReadyPvRealUniverse } from "./lib/pv-graphify-real-universe.js";
+} from "./lib/pv-engram-semantic.js";
+import { selectBalancedPvControl, selectPvControlBatch } from "./lib/pv-engram-control.js";
+import { readReadyPvRealUniverse } from "./lib/pv-engram-real-universe.js";
 import { parsePvOcrTextArtifact } from "./lib/pv-ocr-artifact.js";
 import { extractNativeDocumentText } from "./lib/density-document-review.js";
 import { BUCKET, exists, getBytes, objectHead, s3Client } from "./lib/s3.js";
@@ -42,14 +42,14 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..", "..");
 const COVERAGE = resolve(ROOT, "work", "coverage");
 const MAX_REPORT_BYTES = 5 * 1024 * 1024;
-const REAL_BATCH_REPORT = /^pv-graphify-semantic-real-universe-\d{8}-batch-\d{2}(?:-part-\d+)?\.json$/u;
+const REAL_BATCH_REPORT = /^pv-engram-semantic-real-universe-\d{8}-batch-\d{2}(?:-part-\d+)?\.json$/u;
 const DEFAULT_CLASSIFICATIONS = [1, 2, 3, 4, 5, 6, 7].map((lot) =>
   resolve(ROOT, "work", "coverage", `pv-capture-octets-classification-20260728-campaign-lot-${String(lot).padStart(4, "0")}.json`),
 );
 const MUNICIPALITIES_PATH = resolve(ROOT, "packages", "geo-sources-americas", "src", "ca-qc", "municipalities", "municipalities.qc.json");
 const ZONE_REGISTRY_PATH = resolve(ROOT, "packages", "geo-sources-americas", "src", "ca-qc-zonage-arcgis", "registry.generated.json");
 const ZONAGE_RESOLUTION_PATH = resolve(ROOT, "acquisition", "data", "zonage-resolution.json");
-const GRAPHIFY_BIN = resolve(ROOT, "node_modules", ".bin", "graphify");
+const ENGRAM_BIN = resolve(ROOT, "node_modules", ".bin", "engram");
 const LOTS_PREFIX = "normalized/qc-lots/qc-lots-";
 const LOTS_SUFFIX = ".geojson";
 const LOT_NUMBER_FIELDS = ["NO_LOT", "noLot", "no_lot", "lot_id", "lot", "code", "lot_n"];
@@ -119,7 +119,7 @@ interface ZoneResolutionEntry {
   readonly sample_attr: unknown | null;
 }
 
-interface GraphifyRunResult {
+interface EngramRunResult {
   readonly exit_code: number;
   readonly stdout: string;
   readonly stderr: string;
@@ -131,7 +131,7 @@ type DocumentOutcome =
   | "INDEXED"
   | "OWNER_NOT_CONFIRMED"
   | "CONTAMINATION_OWNER_MISMATCH"
-  | "GRAPHIFY_FAILED"
+  | "ENGRAM_FAILED"
   | "DOCUMENT_READ_OR_TEXT_EXTRACTION_FAILED"
   | "UNKNOWN_NO_TERMINAL_PV_MANIFEST"
   | "UNKNOWN_AMBIGUOUS_MANIFEST_SCOPE";
@@ -174,7 +174,7 @@ interface ControlDocumentReport {
       readonly quote: string;
     };
   }[]>>;
-  readonly graphify: GraphifyRunResult;
+  readonly engram: EngramRunResult;
   readonly outcome: DocumentOutcome;
   readonly owner_scope: OwnerScopeReport;
   readonly failure_reason: string | null;
@@ -216,7 +216,7 @@ interface UnverdictList {
 }
 
 function usage(): never {
-  console.log("Usage: NODE_OPTIONS=--dns-result-order=ipv4first AWS_MAX_ATTEMPTS=10 npx tsx src/pv-graphify-semantic-run.ts [--control=N | --all | --storage-key=CAS_KEY] [--classification=PATH --dedupe-snapshot=PATH] [--universe=PATH --universe-offset=N --universe-limit=N | --unverdict-list=PATH --unverdict-offset=N --unverdict-limit=N | --ocr-stage=PATH] [--concurrency=1..4] [--out=PATH]");
+  console.log("Usage: NODE_OPTIONS=--dns-result-order=ipv4first AWS_MAX_ATTEMPTS=10 npx tsx src/pv-engram-semantic-run.ts [--control=N | --all | --storage-key=CAS_KEY] [--classification=PATH --dedupe-snapshot=PATH] [--universe=PATH --universe-offset=N --universe-limit=N | --unverdict-list=PATH --unverdict-offset=N --unverdict-limit=N | --ocr-stage=PATH] [--concurrency=1..4] [--out=PATH]");
   process.exit(0);
 }
 
@@ -315,7 +315,7 @@ function parseArgs(argv: readonly string[]): ParsedArgs {
     batchSize,
     batchIndex,
     dedupeSnapshot,
-    output: resolve(ROOT, outputValue ?? `work/coverage/pv-graphify-semantic-${timestamp}.json`),
+    output: resolve(ROOT, outputValue ?? `work/coverage/pv-engram-semantic-${timestamp}.json`),
   };
 }
 
@@ -432,7 +432,7 @@ function isUnverdictReadyDocument(document: UnverdictDocument): document is Unve
  */
 function readUnverdictList(path: string): UnverdictList {
   const raw = readSmallJson(path);
-  if (!isRecord(raw) || raw.contract !== "pv-graphify-semantic-unverdict-list/v1") {
+  if (!isRecord(raw) || raw.contract !== "pv-engram-semantic-unverdict-list/v1") {
     throw new Error(`liste sans verdict invalide: ${path}`);
   }
   const documents = raw.documents;
@@ -483,7 +483,7 @@ function explicitScopeAbsence(document: UnverdictAbsentScopeDocument): ControlDo
     text_provenance: "UNAVAILABLE",
     entity_counts: {},
     entities: {},
-    graphify: {
+    engram: {
       exit_code: 2,
       stdout: "",
       stderr: noTerminalManifest
@@ -509,8 +509,8 @@ function indexedStorageKeysFromExistingReports(): Set<string> {
   for (const name of reports) {
     const path = resolve(COVERAGE, name);
     const value = readSmallJson(path);
-    if (!isRecord(value) || value.contract !== "pv-graphify-semantic-control/v1" || !Array.isArray(value.documents)) {
-      throw new Error(`rapport Graphify réel invalide: ${path}`);
+    if (!isRecord(value) || value.contract !== "pv-engram-semantic-control/v1" || !Array.isArray(value.documents)) {
+      throw new Error(`rapport Engram réel invalide: ${path}`);
     }
     for (const [index, document] of value.documents.entries()) {
       if (!isRecord(document) || document.outcome !== "INDEXED") continue;
@@ -527,7 +527,7 @@ function indexedStorageKeysFromExistingReports(): Set<string> {
  */
 function indexedStorageKeysForExternalCampaign(snapshotPath: string): Set<string> {
   const snapshot = readSmallJson(snapshotPath);
-  if (!isRecord(snapshot) || snapshot.contract !== "pv-graphify-semantic-real-universe/v1") {
+  if (!isRecord(snapshot) || snapshot.contract !== "pv-engram-semantic-real-universe/v1") {
     throw new Error(`snapshot de dédoublage invalide: ${snapshotPath}`);
   }
   const indexedGraph = snapshot.indexed_graph;
@@ -1029,9 +1029,9 @@ async function materializeMunicipalLotGazetteer(
   return { gazetteer: { municipality_slug: slug, lot_numbers: lotNumbers }, served: true };
 }
 
-async function runGraphify(inputDirectory: string, semanticPath: string, outputDirectory: string): Promise<GraphifyRunResult> {
+async function runEngram(inputDirectory: string, semanticPath: string, outputDirectory: string): Promise<EngramRunResult> {
   try {
-    const { stdout, stderr } = await execFileAsync(GRAPHIFY_BIN, [
+    const { stdout, stderr } = await execFileAsync(ENGRAM_BIN, [
       "extract",
       "--semantic", semanticPath,
       "--out", outputDirectory,
@@ -1058,7 +1058,7 @@ async function runGraphify(inputDirectory: string, semanticPath: string, outputD
   }
 }
 
-function reportEntities(extraction: GraphifySemanticExtraction): ControlDocumentReport["entities"] {
+function reportEntities(extraction: EngramSemanticExtraction): ControlDocumentReport["entities"] {
   const byType: Record<string, Array<{
     label: string;
     legal_quality?: string;
@@ -1082,7 +1082,7 @@ function reportEntities(extraction: GraphifySemanticExtraction): ControlDocument
   return byType;
 }
 
-function reportCounts(extraction: GraphifySemanticExtraction): Readonly<Record<string, number>> {
+function reportCounts(extraction: EngramSemanticExtraction): Readonly<Record<string, number>> {
   const counts: Record<string, number> = {};
   for (const entity of extraction.nodes) counts[entity.node_type] = (counts[entity.node_type] ?? 0) + 1;
   return counts;
@@ -1154,10 +1154,10 @@ async function processDocument(
       : printedOwnerSlugs.length > 0
         ? { status: "CONTAMINATION_OWNER_MISMATCH", printed_owner_slugs: printedOwnerSlugs }
         : { status: "NOT_CONFIRMED", printed_owner_slugs: [] };
-    // Owner scope is a precondition, not a post-hoc label on a Graphify
+    // Owner scope is a precondition, not a post-hoc label on a Engram
     // result.  A foreign or unproven owner must never materialize semantic
     // entities, even locally, because a later aggregation could otherwise
-    // mistake successful Graphify output for an indexed PV.
+    // mistake successful Engram output for an indexed PV.
     if (ownerScope.status !== "CONFIRMED") {
       const outcome: DocumentOutcome = ownerScope.status === "CONTAMINATION_OWNER_MISMATCH"
         ? "CONTAMINATION_OWNER_MISMATCH"
@@ -1172,10 +1172,10 @@ async function processDocument(
         ...(materialized.ocr ? { ocr: materialized.ocr } : {}),
         entity_counts: {},
         entities: {},
-        graphify: {
+        engram: {
           exit_code: 0,
           stdout: "",
-          stderr: "Graphify non lancé: le propriétaire imprimé ne confirme pas le scope municipal.",
+          stderr: "Engram non lancé: le propriétaire imprimé ne confirme pas le scope municipal.",
           nodes: 0,
           edges: 0,
         },
@@ -1194,12 +1194,12 @@ async function processDocument(
     }, municipalities, gazetteer.zone, gazetteer.lot);
     const semanticPath = resolve(documentDirectory, "semantic.json");
     writeAtomic(semanticPath, semantic);
-    const graphify = await runGraphify(inputDirectory, semanticPath, documentDirectory);
-    const outcome: DocumentOutcome = graphify.exit_code !== 0
-      ? "GRAPHIFY_FAILED"
-      : graphify.nodes > 0
+    const engram = await runEngram(inputDirectory, semanticPath, documentDirectory);
+    const outcome: DocumentOutcome = engram.exit_code !== 0
+      ? "ENGRAM_FAILED"
+      : engram.nodes > 0
         ? "INDEXED"
-        : "GRAPHIFY_FAILED";
+        : "ENGRAM_FAILED";
     return {
       slug: document.slug,
       municipality_name: document.municipality_name,
@@ -1210,11 +1210,11 @@ async function processDocument(
       ...(materialized.ocr ? { ocr: materialized.ocr } : {}),
       entity_counts: reportCounts(semantic),
       entities: reportEntities(semantic),
-      graphify,
+      engram,
       outcome,
       owner_scope: ownerScope,
-      failure_reason: outcome === "GRAPHIFY_FAILED"
-        ? (graphify.stderr || "Graphify a produit zéro nœud malgré un propriétaire confirmé")
+      failure_reason: outcome === "ENGRAM_FAILED"
+        ? (engram.stderr || "Engram a produit zéro nœud malgré un propriétaire confirmé")
         : null,
       manual_verification: "UNVERIFIED",
     };
@@ -1230,7 +1230,7 @@ async function processDocument(
       text_provenance: document.ocr_artifact_key ? "OCR" : "NATIVE",
       entity_counts: {},
       entities: {},
-      graphify: { exit_code: 1, stdout: "", stderr: message.slice(-4000), nodes: 0, edges: 0 },
+      engram: { exit_code: 1, stdout: "", stderr: message.slice(-4000), nodes: 0, edges: 0 },
       outcome: "DOCUMENT_READ_OR_TEXT_EXTRACTION_FAILED",
       owner_scope: { status: "NOT_CONFIRMED", printed_owner_slugs: [] },
       failure_reason: message.slice(-4000),
@@ -1296,7 +1296,7 @@ async function main(): Promise<void> {
   if (unverdictList !== null && selected.length === 0) {
     throw new Error(`fenêtre de la liste sans verdict vide: offset=${args.unverdictOffset}`);
   }
-  if (selected.length === 0 && args.universe === null && unverdictList === null) throw new Error("la sélection Graphify est vide");
+  if (selected.length === 0 && args.universe === null && unverdictList === null) throw new Error("la sélection Engram est vide");
 
   const municipalities = readMunicipalities(MUNICIPALITIES_PATH);
   const registry = readZoneRegistry(ZONE_REGISTRY_PATH);
@@ -1347,7 +1347,7 @@ async function main(): Promise<void> {
       lotServed: lotResult.served,
     };
   }
-  const workspace = resolve(ROOT, "work", "graphify", `pv-semantic-${new Date().toISOString().replace(/[-:]/gu, "").replace(/\..+/u, "Z")}`);
+  const workspace = resolve(ROOT, "work", "engram", `pv-semantic-${new Date().toISOString().replace(/[-:]/gu, "").replace(/\..+/u, "Z")}`);
   const documents = await mapConcurrent(selected, args.concurrency, async (document): Promise<ControlDocumentReport> => {
     if ("source_status" in document && document.source_status !== "READY") return explicitScopeAbsence(document);
     try {
@@ -1366,7 +1366,7 @@ async function main(): Promise<void> {
         text_provenance: document.ocr_artifact_key ? "OCR" : "NATIVE",
         entity_counts: {},
         entities: {},
-        graphify: { exit_code: 1, stdout: "", stderr: message.slice(-4000), nodes: 0, edges: 0 },
+        engram: { exit_code: 1, stdout: "", stderr: message.slice(-4000), nodes: 0, edges: 0 },
         outcome: "DOCUMENT_READ_OR_TEXT_EXTRACTION_FAILED",
         owner_scope: { status: "NOT_CONFIRMED", printed_owner_slugs: [] },
         failure_reason: message.slice(-4000),
@@ -1378,7 +1378,7 @@ async function main(): Promise<void> {
   const entityCounts: Record<string, number> = {};
   let graphNodes = 0;
   let graphEdges = 0;
-  let graphifyFailures = 0;
+  let engramFailures = 0;
   let documentsWithZone = 0;
   let documentsWithLot = 0;
   let zoneEntities = 0;
@@ -1388,25 +1388,25 @@ async function main(): Promise<void> {
     INDEXED: 0,
     OWNER_NOT_CONFIRMED: 0,
     CONTAMINATION_OWNER_MISMATCH: 0,
-    GRAPHIFY_FAILED: 0,
+    ENGRAM_FAILED: 0,
     DOCUMENT_READ_OR_TEXT_EXTRACTION_FAILED: 0,
     UNKNOWN_NO_TERMINAL_PV_MANIFEST: 0,
     UNKNOWN_AMBIGUOUS_MANIFEST_SCOPE: 0,
   };
   for (const document of documents) {
     outcomes[document.outcome]++;
-    if (document.graphify.exit_code !== 0) {
-      graphifyFailures++;
+    if (document.engram.exit_code !== 0) {
+      engramFailures++;
       continue;
     }
-    if (document.slug === null) throw new Error(`document sans scope municipal mais graphify réussi: ${document.storage_key}`);
+    if (document.slug === null) throw new Error(`document sans scope municipal mais engram réussi: ${document.storage_key}`);
     for (const [type, count] of Object.entries(document.entity_counts)) entityCounts[type] = (entityCounts[type] ?? 0) + count;
     if ((document.entity_counts.Zone ?? 0) > 0) documentsWithZone += 1;
     if ((document.entity_counts.LotCadastre ?? 0) > 0) documentsWithLot += 1;
     zoneEntities += document.entity_counts.Zone ?? 0;
     lotEntities += document.entity_counts.LotCadastre ?? 0;
-    graphNodes += document.graphify.nodes;
-    graphEdges += document.graphify.edges;
+    graphNodes += document.engram.nodes;
+    graphEdges += document.engram.edges;
     for (const zone of document.entities.Zone ?? []) {
       matchDetails.push({
         municipality_slug: document.slug,
@@ -1461,7 +1461,7 @@ async function main(): Promise<void> {
   // dump of every municipal lot gazetteer for each 20-document checkpoint.
   const includeFullGazetteerSidecars = args.universe === null && args.unverdictList === null && args.dedupeSnapshot === null;
   const report = {
-    contract: "pv-graphify-semantic-control/v1",
+    contract: "pv-engram-semantic-control/v1",
     generated_at: new Date().toISOString(),
     mode: args.ocrStage !== null
       ? "ocr-artifact-stage"
@@ -1520,7 +1520,7 @@ async function main(): Promise<void> {
         })),
     },
     entity_counts: entityCounts,
-    graphify: { nodes: graphNodes, edges: graphEdges, failures: graphifyFailures },
+    engram: { nodes: graphNodes, edges: graphEdges, failures: engramFailures },
     matches: {
       zone_entities: zoneEntities,
       lot_entities: lotEntities,
@@ -1555,7 +1555,7 @@ async function main(): Promise<void> {
     selected_documents: report.selected_documents,
     indexing: report.indexing,
     entity_counts: report.entity_counts,
-    graphify: report.graphify,
+    engram: report.engram,
     manual_verification: report.manual_verification,
   }));
 }

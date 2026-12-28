@@ -23,7 +23,7 @@ Nouveaux modules/packages :
 | `@sentropic/geo-graph-native` (opt.) | hot paths Rust (PBF→colonnes, routing bulk) | napi‑rs / wasm |
 | `@sentropic/geo-georef` | géoréf documentaire (le **moat**) | GeometryKernel, ml-matrix, pdfjs‑dist |
 | `@sentropic/geo-immo` | analyses immo (constructibilité, isochrones, due diligence, context3D) | geo-graph, geom, terrain |
-| `@sentropic/graph-geo` | pont WebGL (Mercator/y‑down, clip, picking) | **`@sentropic/graph`** (graphify) |
+| `@sentropic/graph-geo` | pont WebGL (Mercator/y‑down, clip, picking) | **`@sentropic/graph`** (engram) |
 | `@sentropic/geo-ai` | `ModelRouter` (Mistral OCR · panel 5.5+4.8) | mistral-ocr (déjà présent) |
 | `@sentropic/geo-cache` | CAS compute‑only mutualisé | source-manifest (licences), track (provenance) |
 
@@ -65,9 +65,9 @@ Priorité **P0** (fondations) · **P1** (référence osmnx + immo) · **P2** (am
 - **WP3.5** Générateur **context3D** + exports multi‑format (GeoJSON/glTF/IFC/3DM) — parité Cityweft. — L
 - **WP3.6** **Scoring de site** (synthèse pondérée). — M
 
-### LOT 4 — Viz WebGL (réutilisation graphify) *(P1)*
+### LOT 4 — Viz WebGL (réutilisation engram) *(P1)*
 - **WP4.1** `@sentropic/graph-geo` : pont projection Mercator/y‑down, clipping viewport, hit‑testing spatial. — M
-- **WP4.2** **Pousser le WebGL upstream** dans `@sentropic/graph` (thick/dashed/curved edges, labels, picking). — L (contrib graphify)
+- **WP4.2** **Pousser le WebGL upstream** dans `@sentropic/graph` (thick/dashed/curved edges, labels, picking). — L (contrib engram)
 - **WP4.3** Intégration **MapLibre + PMTiles** (basemap + couches polygonales). — M
 
 ### LOT 5 — Persistance/IO & économie compute *(P1→P2)*

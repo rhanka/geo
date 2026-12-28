@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { selectBalancedPvControl, selectPvControlBatch } from "./pv-graphify-control.js";
+import { selectBalancedPvControl, selectPvControlBatch } from "./pv-engram-control.js";
 
 describe("selectBalancedPvControl", () => {
   it("distributes twenty PV across all seven available municipalities with a maximum gap of one", () => {

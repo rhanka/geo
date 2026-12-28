@@ -3,7 +3,7 @@
 > **But.** Contribution **geo-archi (wp6)** au design-doc commun du pipeline refresh 100% automatisé sur k8s
 > (track `01M1S25MVCND04YZN76KTVNGAE`, doc canonique consolidé immo/i-cond). Grounded repo (measure>infer,
 > sweep 2026-09-05, file:line). Mes 2 sous-domaines : **satellite/3D-tiles VIEW** + **extraction-archi
-> (graphify↔llm-mesh↔cluster-mesh)**. Format par sous-domaine : (i) reusable/create · (ii) flux full-auto
+> (engram↔llm-mesh↔cluster-mesh)**. Format par sous-domaine : (i) reusable/create · (ii) flux full-auto
 > minimal (seuls composants nécessaires) · (iii) ce que ma couche PRODUIT vers le graphe canonique (immo-owned).
 > **Seam graphe** : `canonical-graph + atomic-PG-writer = IMMO-owned` (i-arch) ; ma couche l'ALIMENTE par un
 > contrat cadré (i-arch + geo-cond) APRÈS cet inventaire.
@@ -21,7 +21,7 @@ benchmark exige le gateway/Codex (**down →6/09**) → design + critères **mai
 
 **GATE #2 — LLM-engine hosting (A.3 / D-moteur-2) : CONFIRMER la direction owner « cluster-mesh », trade-off
 exposé.** **Reframe (i-cond)** : l'owner a **DÉJÀ énoncé la direction** (« pipeline basé sur cluster-mesh »,
-« graphify intégré au cluster-mesh »). ⟹ le dossier = **EXPOSER LE TRADE-OFF fidèlement pour un CONFIRM/override
+« engram intégré au cluster-mesh »). ⟹ le dossier = **EXPOSER LE TRADE-OFF fidèlement pour un CONFIRM/override
 informé, PAS re-litiger de zéro**. Trade-off (2 faces) : **(a) cluster-mesh-hosting [direction owner]** vs
 **(b) service central `sentropic-sentech`** — netpol / latence / coût / effort exposés pour chacune. **⚠ Term-lift
 à graver — FAIT, input au côté COÛT/EFFORT du trade-off, PAS un argument d'override** : le `@sentropic/cluster-mesh`
@@ -63,18 +63,18 @@ Couche VUE → **peu de données graphe**. Elle **CONSOMME** le graphe (rend les
 
 ---
 
-## SOUS-DOMAINE 2 — Extraction-archi (graphify ↔ llm-mesh ↔ cluster-mesh) — **le cœur**
+## SOUS-DOMAINE 2 — Extraction-archi (engram ↔ llm-mesh ↔ cluster-mesh) — **le cœur**
 
 ### (i) Reusable / create
 - **REUSABLE (deployed)** : briques extraction — grille parsers natifs + classifier + locators (tested) ;
   `grille-ocr-extractor.ts` (`/v1/ocr` `mistral-ocr-latest` **sanctionné**, backend-pluggable `OCR_PROVIDER`) ;
-  garde `vision-engine-policy.ts` (live, enforce ADR-0024). PV : pilot `pv-graphify-run.ts` (graphify↔PV knowledge-graph).
+  garde `vision-engine-policy.ts` (live, enforce ADR-0024). PV : pilot `pv-engram-run.ts` (engram↔PV knowledge-graph).
 - **IN-BUILD (scaffolding)** : `@sentropic/s3-dag` (orchestrateur **D-moteur-1 ratifié**, lib testée :
   dag/executor-k8s/quota/reconcile/lease/identity ; PV canary câblé ; **gate 4-preuves pending — PAS promu** en moteur prod).
 - **TO-CREATE** : (1) **remplaçant vision** [GATE #1] ; (2) **routeur cascade commun** insufficiency-scored (drop
   défaut `both`) — briques existent, routeur `[cible]` ; (3) **llm-mesh** (absent in-geo, A.2 `[cible]`, cross-repo) ;
-  (4) **cluster-mesh/D-moteur-2** [GATE #2] ; (5) **graphify↔extraction généralisé** (typed-linking `zone_code` =
-  **proposal non-ratifié au maintainer graphify externe**, `SPEC_GRAPHIFY_TYPED_LINKING_CAPABILITY`) ; (6)
+  (4) **cluster-mesh/D-moteur-2** [GATE #2] ; (5) **engram↔extraction généralisé** (typed-linking `zone_code` =
+  **proposal non-ratifié au maintainer engram externe**, `SPEC_ENGRAM_TYPED_LINKING_CAPABILITY`) ; (6)
   **Refresh Controller / DAG-invalidation-par-hash / staging versionné** (`[cible]` target-arch).
 
 ### (ii) Flux full-auto minimal (SEULS composants nécessaires)
@@ -88,7 +88,7 @@ conditionnel** → **modèle-fort sur résidu mesuré SI GATE #1 résolu**) → 
 - **Extraction IA = cascade LLM-minimal** (natif/OCR d'abord, **modèle-fort SEULEMENT sur résidu mesuré**) → **pas
   de vision-par-défaut**. Le modèle-fort résiduel passe par **llm-mesh (gateway)** → dépend de **GATE #1** (candidat
   vision) + **GATE #2** (hosting du moteur).
-- **graphify** = couche knowledge-graph (PV pilot extensible ; typed-linking = proposal externe).
+- **engram** = couche knowledge-graph (PV pilot extensible ; typed-linking = proposal externe).
 → SEULS nécessaires : **s3-dag + cascade-extract-minimal + contrat d'alimentation graphe**. Pas de sur-ingénierie
 (0 Argo, 0 moteur-LLM-nouveau si central-service tranché, 0 vision si résidu-nul).
 
@@ -99,7 +99,7 @@ Sorties d'extraction **STRUCTURÉES + normalisées + provenance-v2** (url/retrie
 - **Format contrat (à cadrer i-arch + geo-cond APRÈS cet inventaire)** : nœuds typés (`zone_code`,
   `norme-cell-value`, `constraint-hit`, `usage-dominant`) + arêtes (`lot↔zone`, `zone↔norme`, `zone↔constraint`)
   + **provenance par nœud**.
-- **graphify** : la couche knowledge-graph (PV → entités/relations ; extensible règlements/zonage via typed-linking si accepté).
+- **engram** : la couche knowledge-graph (PV → entités/relations ; extensible règlements/zonage via typed-linking si accepté).
 → **Le contrat d'alimentation** (i-arch `atomic-PG-writer` immo-owned ← mon extraction) formalise quels
 **nœuds/arêtes/provenance** ma couche écrit. **C'est ici que le poids du seam graphe porte.**
 

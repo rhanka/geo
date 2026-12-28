@@ -45,8 +45,8 @@
  * (`RenderImpl`) are INJECTABLE so the whole pipeline is unit-testable with a
  * fixture response and NO network / poppler dependency in CI.
  *
- * WHY NOT REUSE graphify's Mistral wrapper. The graphify skill (`@sentropic/
- * graphify`, `/home/antoinefa/src/graphify`) delegates to the `mistral-ocr`
+ * WHY NOT REUSE engram's Mistral wrapper. The engram skill (`@sentropic/
+ * engram`, `/home/antoinefa/src/engram`) delegates to the `mistral-ocr`
  * package, which hits Mistral's Document-AI `POST /v1/ocr` endpoint
  * (`client.ocr.process`, model `mistral-ocr-latest`). That endpoint returns
  * page MARKDOWN — it transcribes the document, it does NOT do prompt-driven
@@ -55,7 +55,7 @@
  * have to re-parse it — and, crucially, we could not impose the per-cell
  * anti-invention contract (explicit `null` for empty/ambiguous cells, verbatim
  * only). What we need is the chat/vision `image_url` path with a STRICT custom
- * prompt + `response_format: json_object` — and NO existing wrapper (graphify,
+ * prompt + `response_format: json_object` — and NO existing wrapper (engram,
  * mistral-ocr, sentropic, radar) exposes that. So we call the Mistral chat API
  * directly, mirroring the in-repo `VoxtralTranscriber` contract (read
  * MISTRAL_API_KEY at call-time, injectable apiBase/model, never log the key).

@@ -14,7 +14,7 @@
 **Phase 2 — Table extraction (échelle de repli, anti-invention)** :
 - (a) PDF natif avec lignes de table → **pdfplumber/Camelot lattice** (tables réglées). Confiance haute.
 - (b) PDF natif sans ruling → **pdfplumber stream + clustering de colonnes** ancré sur les **en-têtes** ("usage", "hauteur", "marge", "superficie", "frontage"). Confiance moyenne.
-- (c) PDF scanné/image OU (a)(b) sous le seuil → **Mistral OCR via graphify** (décision 4) : vision-LLM lit l'image de la table → lignes structurées. Confiance variable, validée.
+- (c) PDF scanné/image OU (a)(b) sous le seuil → **Mistral OCR via engram** (décision 4) : vision-LLM lit l'image de la table → lignes structurées. Confiance variable, validée.
 - Discipline : valeur de cellule **verbatim** (ex « 12,5 m »), parse d'unités séparé, **jamais** d'interpolation d'une cellule manquante.
 
 **Phase 3 — Confiance par champ + gate 0.85 (décision 4)** : confiance = f(méthode d'extraction, plausibilité de la valeur, **cross-validation** : le `zone_code` extrait matche-t-il le SIG + le texte du règlement ?). Un code présent dans **les 3** (SIG + texte règlement + annexe grille) = haute confiance. < 0.85 → 2e passe Mistral OCR sur la cellule/ligne ; toujours < 0.85 → `null` + flag « à vérifier ».
@@ -31,7 +31,7 @@
 
 ## Réutiliser vs construire
 - **Réutiliser** : contrat SourceAdapter, RawDocument, regex code-zone/n°-règlement (= cross-check fiabilité + ancre zone_code), discipline fixtures golden, modules pdf-ocr + voxtral déjà migrés.
-- **Construire** : couche table-extraction (pdfplumber/Camelot + ladder Mistral-OCR-via-graphify), schéma ZoneNorms, scorer confidence par champ, réconcilieur d'amendements, discovery province (réutiliser celle de la grille spatiale).
+- **Construire** : couche table-extraction (pdfplumber/Camelot + ladder Mistral-OCR-via-engram), schéma ZoneNorms, scorer confidence par champ, réconcilieur d'amendements, discovery province (réutiliser celle de la grille spatiale).
 
 ## Reco de séquençage
 Ship Phase 0/1 (cross-check fiabilité du code) **tout de suite** sur les munis à grille ; construire Phase 2-4 incrémentalement, **validé contre le SIG**, en commençant par les PDF natifs (pdfplumber) avant d'investir l'OCR.

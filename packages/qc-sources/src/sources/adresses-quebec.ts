@@ -90,7 +90,7 @@ export interface AdressesQuebecOptions {
   readonly codeMamh: string;
   /** terrAPI geometry mode; defaults to "0" (attributes only, no coordinates). */
   readonly geometry?: string;
-  /** City slug carried on the RawDocument (per-city graphify project, D1). */
+  /** City slug carried on the RawDocument (per-city engram project, D1). */
   readonly city?: string;
   readonly fetchImpl?: FetchLike;
   readonly timeoutMs?: number;

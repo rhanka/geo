@@ -47,8 +47,8 @@ and effort are a conscious, documented decision.
 | 2026-07-17 | opus (Opus 4.8) | high | forfait | design-review | geo-4a effet_densifiant lane | ~5.5min | 135.6k | ⭐ excellent — found the readEntries cross-field hole + AVANT guard + dual-key bug, grounded in code |
 | 2026-07-17 | codex gpt-5.6-luna | xhigh | forfait | design-review | geo-4a lane (2nd opinion) | ~4min | ~ | ⭐ strong — converged with Opus independently; sharpened idempotence/ledger |
 | 2026-07-17 | codex gpt-5.5 | xhigh | forfait | design-review | geo-4a lane | 22min→killed | — | ⛔ FAILED — silent backoff, 22min dead air, cancelled |
-| 2026-07-17 | fable (Fable 5) | n/a | forfait | design-review | graphify typed-linking capability | ~5min | 126.7k | ⭐ excellent — caught partition-scoping hole, cite-grounding precedent, occurrences.json empty stub |
-| 2026-07-17 | codex gpt-5.6-sol | xhigh | token | design-review | graphify capability (4th, find-what-others-missed) | froze @18s | — | ⛔ NO OUTPUT — log froze 18s in (mid file-read), companion later lost the job. Same failure class as 5.5. |
+| 2026-07-17 | fable (Fable 5) | n/a | forfait | design-review | engram typed-linking capability | ~5min | 126.7k | ⭐ excellent — caught partition-scoping hole, cite-grounding precedent, occurrences.json empty stub |
+| 2026-07-17 | codex gpt-5.6-sol | xhigh | token | design-review | engram capability (4th, find-what-others-missed) | froze @18s | — | ⛔ NO OUTPUT — log froze 18s in (mid file-read), companion later lost the job. Same failure class as 5.5. |
 
 ## ⛔ Codex account usage limit HIT (2026-07-17, reset 2026-07-24)
 Both `gpt-5.5` AND `gpt-5.3-codex-spark` failed with "You've hit your usage limit … try again
@@ -66,4 +66,4 @@ froze 18s in + job lost). luna succeeded once. The **Claude Agent path delivered
 Fable) reliably and with the sharpest findings. RULE: for a LONG, high-value review, prefer a
 Claude agent (opus/fable); use Codex companion for shorter delegated coding where a stall is
 cheap to retry. Always wrap detached Codex with `scripts/codex-await.sh`, but expect losses.
-| 2026-07-17 | agy Gemini 3.5 Flash (High) | high | quota | design-review | graphify capability (5th, eval agy) | 3 tries | >300k in | ⛔ BAD FIT for review — headless auto-denies tools → empty; skip-perms → wanders FS. Suited only to bounded @-input extraction (its grille engine-C role). Eval it via the grille bench instead. |
+| 2026-07-17 | agy Gemini 3.5 Flash (High) | high | quota | design-review | engram capability (5th, eval agy) | 3 tries | >300k in | ⛔ BAD FIT for review — headless auto-denies tools → empty; skip-perms → wanders FS. Suited only to bounded @-input extraction (its grille engine-C role). Eval it via the grille bench instead. |

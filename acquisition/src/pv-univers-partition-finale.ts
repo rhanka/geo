@@ -19,21 +19,21 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..", "..");
 const COVERAGE = resolve(ROOT, "work", "coverage");
-const SNAPSHOT_RELATIVE = "work/coverage/pv-graphify-semantic-real-universe-20260729-snapshot-01.json";
-const UNVERDICT_LIST_RELATIVE = "work/coverage/pv-graphify-semantic-real-universe-20260729-unverdict-list-01.json";
-const HISTORICAL_SUMMARY_RELATIVE = "work/coverage/pv-graphify-semantic-all-20260728-summary.json";
+const SNAPSHOT_RELATIVE = "work/coverage/pv-engram-semantic-real-universe-20260729-snapshot-01.json";
+const UNVERDICT_LIST_RELATIVE = "work/coverage/pv-engram-semantic-real-universe-20260729-unverdict-list-01.json";
+const HISTORICAL_SUMMARY_RELATIVE = "work/coverage/pv-engram-semantic-all-20260728-summary.json";
 const MUNICIPALITIES_RELATIVE = "packages/qc-sources/src/geo/municipalities.qc.json";
 const MAX_REPORT_BYTES = 5 * 1024 * 1024;
 const CAS_KEY = /^raw\/pv-index\/cas\/[a-f0-9]{64}\.pdf$/u;
-const COMMITTED_GRAPH_REPORT = /^work\/coverage\/pv-graphify-semantic-real-universe-.*-batch.*\.json$/u;
-const CONTROL_REPORT = /^work\/coverage\/pv-graphify-semantic-real-universe-\d{8}-batch-\d{2}(?:-part-\d+)?\.json$/u;
+const COMMITTED_GRAPH_REPORT = /^work\/coverage\/pv-engram-semantic-real-universe-.*-batch.*\.json$/u;
+const CONTROL_REPORT = /^work\/coverage\/pv-engram-semantic-real-universe-\d{8}-batch-\d{2}(?:-part-\d+)?\.json$/u;
 const VISUAL_REPORT = /^work\/coverage\/pv-lecture-visuelle-lot-\d{2}-\d{8}T\d{6}Z\.json$/u;
 
 type FinalOutcome =
   | "INDEXED"
   | "CONTAMINATION_OWNER_MISMATCH"
   | "OWNER_NOT_CONFIRMED"
-  | "GRAPHIFY_FAILED"
+  | "ENGRAM_FAILED"
   | "DOCUMENT_READ_OR_TEXT_EXTRACTION_FAILED"
   | "VISUALLY_UNREADABLE"
   | "CAS_SHA_MISMATCH"
@@ -72,7 +72,7 @@ const FINAL_OUTCOMES: readonly FinalOutcome[] = [
   "INDEXED",
   "CONTAMINATION_OWNER_MISMATCH",
   "OWNER_NOT_CONFIRMED",
-  "GRAPHIFY_FAILED",
+  "ENGRAM_FAILED",
   "DOCUMENT_READ_OR_TEXT_EXTRACTION_FAILED",
   "VISUALLY_UNREADABLE",
   "CAS_SHA_MISMATCH",
@@ -159,11 +159,11 @@ function supportedGraphOutcome(value: string, where: string): Exclude<FinalOutco
   if (value === "INDEXED"
     || value === "CONTAMINATION_OWNER_MISMATCH"
     || value === "OWNER_NOT_CONFIRMED"
-    || value === "GRAPHIFY_FAILED"
+    || value === "ENGRAM_FAILED"
     || value === "DOCUMENT_READ_OR_TEXT_EXTRACTION_FAILED"
     || value === "UNKNOWN_NO_TERMINAL_PV_MANIFEST"
     || value === "UNKNOWN_AMBIGUOUS_MANIFEST_SCOPE") return value;
-  throw new Error(`${where}: verdict Graphify inconnu ${value}`);
+  throw new Error(`${where}: verdict Engram inconnu ${value}`);
 }
 
 function supportedVisualOutcome(value: string, where: string): Exclude<FinalOutcome, "UNCLASSIFIED_NO_TERMINAL_VERDICT"> {
@@ -176,7 +176,7 @@ function supportedVisualOutcome(value: string, where: string): Exclude<FinalOutc
 
 function parseControlReport(path: string): ParsedControlReport | null {
   const value = readSmallJson(absolute(path));
-  if (!isRecord(value) || value.contract !== "pv-graphify-semantic-control/v1") return null;
+  if (!isRecord(value) || value.contract !== "pv-engram-semantic-control/v1") return null;
   const where = path;
   return {
     path,
@@ -286,7 +286,7 @@ function finalOutcome(observations: readonly Observation[]): FinalOutcome {
 
 function historicalSlugs(initialIndexed: ReadonlySet<string>): Map<string, Set<string>> {
   const summary = requiredRecord(readSmallJson(absolute(HISTORICAL_SUMMARY_RELATIVE)), HISTORICAL_SUMMARY_RELATIVE);
-  if (summary.contract !== "pv-graphify-semantic-all-summary/v1") throw new Error(`${HISTORICAL_SUMMARY_RELATIVE}: contrat invalide`);
+  if (summary.contract !== "pv-engram-semantic-all-summary/v1") throw new Error(`${HISTORICAL_SUMMARY_RELATIVE}: contrat invalide`);
   const slugs = new Map<string, Set<string>>();
   for (const [index, rawPath] of requiredArray(summary, "source_reports", HISTORICAL_SUMMARY_RELATIVE).entries()) {
     if (typeof rawPath !== "string") throw new Error(`${HISTORICAL_SUMMARY_RELATIVE}.source_reports[${index}]: chaîne requise`);
@@ -343,11 +343,11 @@ function markdown(
   const dominant = multiDistinct[0] ?? null;
   return `# Partition finale de l'univers PV CAS\n\n` +
     `Généré (UTC) : ${generatedAt}\n\n` +
-    `Population ancrée sur \`${SNAPSHOT_RELATIVE}\` : **${total}** clés CAS. La priorité finale est : INDEXED > CONTAMINATION_OWNER_MISMATCH > OWNER_NOT_CONFIRMED > GRAPHIFY_FAILED > DOCUMENT_READ_OR_TEXT_EXTRACTION_FAILED > VISUALLY_UNREADABLE > CAS_SHA_MISMATCH > UNKNOWN_NO_TERMINAL_PV_MANIFEST > UNKNOWN_AMBIGUOUS_MANIFEST_SCOPE. L'état final prime donc sur le parcours.\n\n` +
+    `Population ancrée sur \`${SNAPSHOT_RELATIVE}\` : **${total}** clés CAS. La priorité finale est : INDEXED > CONTAMINATION_OWNER_MISMATCH > OWNER_NOT_CONFIRMED > ENGRAM_FAILED > DOCUMENT_READ_OR_TEXT_EXTRACTION_FAILED > VISUALLY_UNREADABLE > CAS_SHA_MISMATCH > UNKNOWN_NO_TERMINAL_PV_MANIFEST > UNKNOWN_AMBIGUOUS_MANIFEST_SCOPE. L'état final prime donc sur le parcours.\n\n` +
     `| Verdict final | Clés CAS |\n|---|---:|\n${partition.map((entry) => `| ${entry.outcome} | ${entry.cas_keys} |`).join("\n")}\n| **TOTAL** | **${total}** |\n\n` +
     `Verdicts multiples : **${multiDistinct.reduce((sum, entry) => sum + entry.cas_keys, 0)}** clés ont au moins deux verdicts distincts; **${multiObservationCount}** ont au moins deux observations terminales. ` +
     (dominant === null ? "Aucun parcours contradictoire." : `Parcours dominant : \`${dominant.path}\` (${dominant.cas_keys}).`) + "\n\n" +
-    `Contrôle du total naïf des rapports Graphify : **${naiveGraphObservations} - ${total} = ${naiveGraphExcess}**; ces ${naiveGraphExcess} observations en trop portent sur ${naiveGraphDuplicateKeys} clés déjà présentes. La lecture visuelle est un mécanisme distinct : ${visualInside} observations dans cet univers (${visualIndexed} INDEXED, ${visualOwnerNotConfirmed} OWNER_NOT_CONFIRMED), dont ${visualRetriedAfterReading} ont ensuite été rejouées par Graphify. Toutes sources confondues, l'historique contient ${allObservationExcess} observations de plus que la partition. ${visualOutside} lecture(s) visuelle(s) hors univers ont été exclues.\n\n` +
+    `Contrôle du total naïf des rapports Engram : **${naiveGraphObservations} - ${total} = ${naiveGraphExcess}**; ces ${naiveGraphExcess} observations en trop portent sur ${naiveGraphDuplicateKeys} clés déjà présentes. La lecture visuelle est un mécanisme distinct : ${visualInside} observations dans cet univers (${visualIndexed} INDEXED, ${visualOwnerNotConfirmed} OWNER_NOT_CONFIRMED), dont ${visualRetriedAfterReading} ont ensuite été rejouées par Engram. Toutes sources confondues, l'historique contient ${allObservationExcess} observations de plus que la partition. ${visualOutside} lecture(s) visuelle(s) hors univers ont été exclues.\n\n` +
     `Couverture municipale : **${municipalCount}/1106** municipalités ont au moins un PV indexé.` +
     (unresolvedMunicipalities === 0 ? "" : ` ${unresolvedMunicipalities} PV indexés n'ont pas de municipalité univoque.`) + "\n\n" +
     (unclassified === 0 ? "Écart de partition : **aucun**." : `Écart de partition : **${unclassified}** clé(s) dans UNCLASSIFIED_NO_TERMINAL_VERDICT.`) + "\n";
@@ -359,7 +359,7 @@ function main(): void {
   const generatedAt = new Date().toISOString();
 
   const snapshot = requiredRecord(readSmallJson(absolute(SNAPSHOT_RELATIVE)), SNAPSHOT_RELATIVE);
-  if (snapshot.contract !== "pv-graphify-semantic-real-universe/v1") throw new Error(`${SNAPSHOT_RELATIVE}: contrat invalide`);
+  if (snapshot.contract !== "pv-engram-semantic-real-universe/v1") throw new Error(`${SNAPSHOT_RELATIVE}: contrat invalide`);
   const populationSection = requiredRecord(snapshot.population, `${SNAPSHOT_RELATIVE}.population`);
   const indexedGraph = requiredRecord(snapshot.indexed_graph, `${SNAPSHOT_RELATIVE}.indexed_graph`);
   const realUniverse = requiredRecord(snapshot.real_universe, `${SNAPSHOT_RELATIVE}.real_universe`);
@@ -380,7 +380,7 @@ function main(): void {
   if (population.size !== expectedPopulation) throw new Error(`population CAS non réconciliée: ${population.size}/${expectedPopulation}`);
 
   const queue = requiredRecord(readSmallJson(absolute(UNVERDICT_LIST_RELATIVE)), UNVERDICT_LIST_RELATIVE);
-  if (queue.contract !== "pv-graphify-semantic-unverdict-list/v1") throw new Error(`${UNVERDICT_LIST_RELATIVE}: contrat invalide`);
+  if (queue.contract !== "pv-engram-semantic-unverdict-list/v1") throw new Error(`${UNVERDICT_LIST_RELATIVE}: contrat invalide`);
   if (requiredString(queue, "universe_report", UNVERDICT_LIST_RELATIVE) !== SNAPSHOT_RELATIVE) {
     throw new Error(`${UNVERDICT_LIST_RELATIVE}: univers de référence inattendu`);
   }
@@ -549,7 +549,7 @@ function main(): void {
       universe_report: SNAPSHOT_RELATIVE,
       expected_unique_cas_keys: expectedPopulation,
       queue_report: UNVERDICT_LIST_RELATIVE,
-      committed_graph_report_glob: "work/coverage/pv-graphify-semantic-real-universe-*-batch*.json",
+      committed_graph_report_glob: "work/coverage/pv-engram-semantic-real-universe-*-batch*.json",
       committed_graph_reports: allGraphReports.length,
       committed_control_reports: controlReports.size,
       committed_auxiliary_reports: auxiliaryGraphReports.length,
@@ -562,7 +562,7 @@ function main(): void {
     },
     precedence: {
       ordered_final_states: FINAL_OUTCOMES,
-      rationale: "L'état INDEXED est final; les refus de propriétaire priment sur les échecs techniques; les UNKNOWN restent les derniers recours. GRAPHIFY_FAILED est distinct de l'échec de lecture/extraction.",
+      rationale: "L'état INDEXED est final; les refus de propriétaire priment sur les échecs techniques; les UNKNOWN restent les derniers recours. ENGRAM_FAILED est distinct de l'échec de lecture/extraction.",
     },
     partition: {
       categories: partition,
@@ -581,7 +581,7 @@ function main(): void {
       visual_terminal_observations_within_closed_universe: visualObservationsByKey.size,
       visual_keys_with_a_graph_observation: visualKeysWithPriorGraphObservation.length,
       visual_keys_also_in_graph_duplicate_set: visualKeysAlsoInGraphDuplicate.length,
-      visual_keys_retried_by_graphify_after_visual_reading: visualKeysRetriedAfterReading.length,
+      visual_keys_retried_by_engram_after_visual_reading: visualKeysRetriedAfterReading.length,
       visual_outcomes: Object.fromEntries([...visualOutcomeCounts.entries()].sort(([left], [right]) => left.localeCompare(right))),
       all_terminal_observations_within_closed_universe: [...observations.values()].reduce((total, values) => total + values.length, 0),
       all_observation_excess_over_final_partition: [...observations.values()].reduce((total, values) => total + values.length, 0) - partitionTotal,

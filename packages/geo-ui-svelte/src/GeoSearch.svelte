@@ -2,7 +2,7 @@
   import type { Feature, FeatureCollection } from "@sentropic/geo-core";
 
   /**
-   * A search box meant to sit ON TOP of the map experience (graphify-style):
+   * A search box meant to sit ON TOP of the map experience (engram-style):
    * above the map and any toolbar, NOT tucked inside a menu. It performs a
    * case/accent-insensitive substring match over a configurable set of property
    * keys and reports both the running set of matches (so a parent can filter or

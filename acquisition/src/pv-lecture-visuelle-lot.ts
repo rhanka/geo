@@ -3,7 +3,7 @@
  *
  * Every selected CAS object is downloaded once, SHA-256 hashed while streaming,
  * and retained locally only when the digest equals its CAS filename.  It does
- * not OCR, interpret, graphify, or write to object storage.
+ * not OCR, interpret, engram, or write to object storage.
  *
  * Usage:
  *   NODE_OPTIONS=--dns-result-order=ipv4first AWS_MAX_ATTEMPTS=10 \
@@ -478,8 +478,8 @@ async function renderFirstPages(preflightPath: string): Promise<void> {
     throw new Error(`${preflightPath}: préflight de lecture visuelle invalide`);
   }
   const workspace = string(preflight.local_visual_workspace, `${preflightPath}.local_visual_workspace`);
-  const expectedWorkspace = resolve(ROOT, "work", "graphify");
-  if (!workspace.startsWith(`${expectedWorkspace}/`)) throw new Error(`${preflightPath}: workspace de rendu hors work/graphify`);
+  const expectedWorkspace = resolve(ROOT, "work", "engram");
+  if (!workspace.startsWith(`${expectedWorkspace}/`)) throw new Error(`${preflightPath}: workspace de rendu hors work/engram`);
   let rendered = 0;
   for (const [index, value] of preflight.documents.entries()) {
     const document = record(value, `${preflightPath}.documents[${index}]`);
@@ -516,7 +516,7 @@ async function main(): Promise<void> {
   const priorReports = priorReportArgs.map((report) => resolve(ROOT, report));
   if (priorReports.some((report) => !report.startsWith(`${COVERAGE}/`))) throw new Error("--prior-report doit rester sous work/coverage");
   assertS3RunEnvironment();
-  const workspace = resolve(ROOT, "work", "graphify", basename(output, ".json"));
+  const workspace = resolve(ROOT, "work", "engram", basename(output, ".json"));
   mkdirSync(workspace, { recursive: true });
   const results: GuardResult[] = [];
   const selection = selectedDocuments(priorReports, requested, territorialV1, territorialV2);

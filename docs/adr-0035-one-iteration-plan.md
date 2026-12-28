@@ -110,7 +110,7 @@ list. Radar then builds its graph with its own code, so node ids (`<prefix>-<cit
   refs keep radar's shape (`docSha`, `rawRef`, `page`, `excerpt`, `sourceUrl`, `documentDate`, `publishedAt`,
   `fetchedAt`, `refresh-v23.ts:71-80`).
 - **Absent means absent**: `etape`/`instrument` are omitted when not extracted (radar fills them only when
-  absent, `graphify-34-enrichment.ts:84-101`), never `""`, `inconnu` or `autre`.
+  absent, `engram-34-enrichment.ts:84-101`), never `""`, `inconnu` or `autre`.
 - v1 is **add-only** (no tombstone). Size budget and write order as in ADR-0035 item 4, applied to the index and
   per-city objects; extraction objects are outside that budget.
 - Radar side, before cut-over: re-bind Source ids by `docSha` (`refresh-run.ts:550-564`) and point `rawRef`

@@ -7,7 +7,7 @@
 
 Contraintes produit (non négociables, données par le PO) :
 - 100% TypeScript ; **Rust uniquement** pour hot paths (napi‑rs/WASM) ; **jamais de Python** (le `work/` Python de `geo-quebec` est du legacy à porter, pas une solution sanctionnée).
-- Viz **WebGL** en réutilisant/poussant `@sentropic/graph` (graphify).
+- Viz **WebGL** en réutilisant/poussant `@sentropic/graph` (engram).
 - IA **multi‑modèles** : OCR/lecture = **Mistral** ; raisonnement/arbitrage = **panel GPT‑5.5(xhigh) + Opus 4.8(max)**.
 - Éco **compute‑only** + cache mutualisé content‑addressed.
 - Tracking = outil maison **`track`** ; WP segmentés pour ne **pas** perturber l'immo en cours.
@@ -22,10 +22,10 @@ Faits repo découverts pendant la revue (corrigent les études écrites depuis `
 ---
 
 ## A1 — Backend du graphe routier OSM
-**Contexte.** osmnx = `MultiDiGraph` en RAM. Faut‑il mutualiser le stockage graphe avec graphify ?
+**Contexte.** osmnx = `MultiDiGraph` en RAM. Faut‑il mutualiser le stockage graphe avec engram ?
 **Position 4.8.** Façade `StreetGraph` typée sur `graphology` (metrics/components gratuits) + adaptateur `ngraph` pour le routing perf.
-**Critique 5.5xhigh.** `GraphStore` de graphify est un **miroir poussé** (`.graphify/graph.json` reste la source de vérité), **sans spatial** ; `@sentropic/graph` ne consomme que des **buffers de rendu**. Un graphe routier a CRS, multi‑arêtes, géométries, poids, index spatial, staleness data → **autre contrat**. `graphology` peut exploser en RAM à l'échelle province.
-**Décision retenue.** `StreetGraph` **indépendant**, API TS stable ; backend `graphology` **uniquement en mode parité ville/bbox**, pas comme store durable province. **Pas** de mutualisation du store avec graphify ; graphify n'est qu'une **cible d'export viz** (`@sentropic/graph`). Le store province est un contrat séparé `StreetGraphStore` (columnar/PostGIS, cf. A8).
+**Critique 5.5xhigh.** `GraphStore` de engram est un **miroir poussé** (`.engram/graph.json` reste la source de vérité), **sans spatial** ; `@sentropic/graph` ne consomme que des **buffers de rendu**. Un graphe routier a CRS, multi‑arêtes, géométries, poids, index spatial, staleness data → **autre contrat**. `graphology` peut exploser en RAM à l'échelle province.
+**Décision retenue.** `StreetGraph` **indépendant**, API TS stable ; backend `graphology` **uniquement en mode parité ville/bbox**, pas comme store durable province. **Pas** de mutualisation du store avec engram ; engram n'est qu'une **cible d'export viz** (`@sentropic/graph`). Le store province est un contrat séparé `StreetGraphStore` (columnar/PostGIS, cf. A8).
 **À creuser.** Bench RAM `graphology` vs colonnes typed‑array sur PBF Québec ; contrat minimal `StreetGraphStore`.
 
 ## A2 — Stack géométrie
@@ -42,8 +42,8 @@ Faits repo découverts pendant la revue (corrigent les études écrites depuis `
 
 ## A4 — Visualisation
 **Position 4.8.** Réutiliser le renderer `@sentropic/graph` (Canvas2D→WebGL) + pont Mercator.
-**Critique 5.5xhigh.** D'accord, mais **garder MapLibre/PMTiles** pour basemap + tuiles polygonales (déjà servies par geo) ; **éviter deck.gl** comme renderer graphe principal puisque le PO impose de pousser `@sentropic/graph`. Le WebGL graphify manque encore thick/dashed/curved edges, picking, labels.
-**Décision retenue.** Nouveau package **`@sentropic/graph-geo`** = pont projection Mercator/y‑down + clipping viewport + hit‑testing spatial au‑dessus de `@sentropic/graph` ; **on pousse le WebGL MVP de graphify upstream** (pas de fork). **MapLibre + PMTiles** pour le fond de carte et les couches polygonales. Pas de deck.gl.
+**Critique 5.5xhigh.** D'accord, mais **garder MapLibre/PMTiles** pour basemap + tuiles polygonales (déjà servies par geo) ; **éviter deck.gl** comme renderer graphe principal puisque le PO impose de pousser `@sentropic/graph`. Le WebGL engram manque encore thick/dashed/curved edges, picking, labels.
+**Décision retenue.** Nouveau package **`@sentropic/graph-geo`** = pont projection Mercator/y‑down + clipping viewport + hit‑testing spatial au‑dessus de `@sentropic/graph` ; **on pousse le WebGL MVP de engram upstream** (pas de fork). **MapLibre + PMTiles** pour le fond de carte et les couches polygonales. Pas de deck.gl.
 **À creuser.** Sync caméra carte↔graphe ; bench 100k nœuds / 200k arêtes WebGL.
 
 ## A5 — Frontière Rust
@@ -79,6 +79,6 @@ Faits repo découverts pendant la revue (corrigent les études écrites depuis `
 ---
 
 ## Synthèse — 3 bascules structurantes vs les études
-1. **graphify fournit le renderer (WebGL) et reçoit des exports — pas le store routier.** Son `GraphStore` est un miroir sans spatial ; le store routier est un contrat séparé (A1, A8).
+1. **engram fournit le renderer (WebGL) et reçoit des exports — pas le store routier.** Son `GraphStore` est un miroir sans spatial ; le store routier est un contrat séparé (A1, A8).
 2. **Pas de « cœur robuste jsts ».** `GeometryKernel` mesuré, GEOS‑WASM/napi + Rust là où parité+perf l'exigent (A2, A5).
 3. **Compute‑only = règle de cache prouvable, pas promesse économique absolue.** Gratuit ⇔ artefact public, exact, immuable, licencié (A7).

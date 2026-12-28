@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { analyzeZoneGazetteerMatchMode, classifyRegulationLegalQuality, extractPvSemantic, printedMunicipalityOwners, validateExtraction } from "./pv-graphify-semantic.js";
+import { analyzeZoneGazetteerMatchMode, classifyRegulationLegalQuality, extractPvSemantic, printedMunicipalityOwners, validateExtraction } from "./pv-engram-semantic.js";
 
 const municipalities = [
   { slug: "albertville", name: "Albertville" },
@@ -22,7 +22,7 @@ function extract(text: string) {
   }, municipalities);
 }
 
-describe("PV deterministic Graphify semantic extraction", () => {
+describe("PV deterministic Engram semantic extraction", () => {
   it("grounds the municipal owner, session and verbatim meeting date by source line", () => {
     const result = extract([
       "MUNICIPALITÉ D’ALBERTVILLE",
@@ -216,27 +216,27 @@ describe("PV deterministic Graphify semantic extraction", () => {
   });
 
   it("classifies the named adversarial-report clauses without promoting procedural steps to adoption", () => {
-    // work/graphify/pv-semantic-20260728T220136Z/dolbeau-mistassini/f08496638483.pdf/input/document.txt:427
+    // work/engram/pv-semantic-20260728T220136Z/dolbeau-mistassini/f08496638483.pdf/input/document.txt:427
     expect(classifyRegulationLegalQuality(
       "AVIS DE MOTION - RÈGLEMENT NUMÉRO 1959-24 CRÉANT UNE RÉSERVE",
       "1959-24",
     )).toBe("AVIS_DE_MOTION");
-    // work/graphify/pv-semantic-20260728T220136Z/dolbeau-mistassini/714967e1a29d.pdf/input/document.txt:466
+    // work/engram/pv-semantic-20260728T220136Z/dolbeau-mistassini/714967e1a29d.pdf/input/document.txt:466
     expect(classifyRegulationLegalQuality(
       "ADOPTION - RÈGLEMENT NUMÉRO 1953-24 DÉCRÉTANT UNE DÉPENSE DE 101",
       "1953-24",
     )).toBe("ADOPTION_MENTIONNEE");
-    // work/graphify/pv-semantic-20260728T220314Z/drummondville/e8dcfa1a1f15.pdf/input/document.txt:2509
+    // work/engram/pv-semantic-20260728T220314Z/drummondville/e8dcfa1a1f15.pdf/input/document.txt:2509
     expect(classifyRegulationLegalQuality(
       "0277/03/26 Dépôt d'un certificat relatif au règlement no RV26-5821 décrétant des",
       "RV26-5821",
     )).toBe("DEPOT_CERTIFICAT");
-    // work/graphify/pv-semantic-20260728T215129Z/acton-vale/cdda0fa62055.pdf/input/document.txt:29,35
+    // work/engram/pv-semantic-20260728T215129Z/acton-vale/cdda0fa62055.pdf/input/document.txt:29,35
     expect(classifyRegulationLegalQuality([
       "      règlement 006-2025 (Domaine du stade).",
       "Projet de règlement 006-2025.",
     ].join("\n"), "006-2025")).toBe("PROJET");
-    // work/graphify/pv-semantic-20260728T215541Z/abercorn/6e7440290da2.pdf/input/document.txt:27,144
+    // work/engram/pv-semantic-20260728T215541Z/abercorn/6e7440290da2.pdf/input/document.txt:27,144
     expect(classifyRegulationLegalQuality([
       "3.1. Règlement numéro 397-2026 concernant l’imposition de la taxe",
       "D’adopter le Règlement numéro 397-2026 concernant l’imposition de la taxe",
@@ -245,7 +245,7 @@ describe("PV deterministic Graphify semantic extraction", () => {
       "Règlement numéro 991-2026 concernant la tarification.",
       "Il est adopté après la période de questions.",
     ].join("\n"), "991-2026")).toBe("INCONNUE");
-    // work/graphify/pv-semantic-20260728T181500Z/albertville/2750b3b1d90a.pdf/input/document.txt:422-423
+    // work/engram/pv-semantic-20260728T181500Z/albertville/2750b3b1d90a.pdf/input/document.txt:422-423
     expect(classifyRegulationLegalQuality([
       "Selon les modalités du règlement 2024-05 de la Régie Intermunicipale de traitement",
       "des matières résiduelles de la MRC de la Matapédia et de la Mitis dûment en vigueur.",
@@ -253,7 +253,7 @@ describe("PV deterministic Graphify semantic extraction", () => {
   });
 
   it("rejects reported PDF-hyphen fragments rather than manufacturing a regulation identifier", () => {
-    // work/graphify/pv-semantic-20260728T215830Z/daveluyville/f29b806370d0.pdf/input/document.txt:274-275
+    // work/engram/pv-semantic-20260728T215830Z/daveluyville/f29b806370d0.pdf/input/document.txt:274-275
     expect(() => classifyRegulationLegalQuality("Règlement      de    19).", "de 19")).toThrow("absente");
     expect(() => classifyRegulationLegalQuality("Règlement - 2014.", "-2014")).toThrow("absente");
     expect(classifyRegulationLegalQuality("MODIFIANT LE RÈGLEMENT SQ 2021-005", "SQ 2021-005")).toBe("INCONNUE");

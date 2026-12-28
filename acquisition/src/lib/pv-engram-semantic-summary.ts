@@ -3,8 +3,8 @@ export interface JsonReportInput {
   readonly value: unknown;
 }
 
-export interface PvGraphifySemanticSummary {
-  readonly contract: "pv-graphify-semantic-all-summary/v1";
+export interface PvEngramSemanticSummary {
+  readonly contract: "pv-engram-semantic-all-summary/v1";
   readonly source_reports: readonly string[];
   readonly classification_reports: readonly string[];
   readonly eligible_records: number;
@@ -13,13 +13,13 @@ export interface PvGraphifySemanticSummary {
   readonly processed_pvs: number;
   readonly indexed_pvs: number;
   readonly unindexed_pvs: number;
-  readonly graphify_failures: number;
+  readonly engram_failures: number;
   readonly zero_node_pvs: number;
   readonly graph: Readonly<{ nodes: number; edges: number }>;
   readonly entity_counts: Readonly<Record<string, number>>;
 }
 
-interface GraphifyDocument {
+interface EngramDocument {
   readonly storageKey: string;
   /**
    * Legacy reports predate an explicit outcome.  Their inputs were the
@@ -61,10 +61,10 @@ function sortedPaths(reports: readonly JsonReportInput[]): string[] {
   return paths;
 }
 
-function graphifyDocument(value: unknown, where: string): GraphifyDocument {
+function engramDocument(value: unknown, where: string): EngramDocument {
   if (!isRecord(value)) throw new Error(`${where} doit être un objet`);
-  const graphify = value.graphify;
-  if (!isRecord(graphify)) throw new Error(`${where}.graphify doit être un objet`);
+  const engram = value.engram;
+  if (!isRecord(engram)) throw new Error(`${where}.engram doit être un objet`);
   const entityCounts = value.entity_counts;
   if (!isRecord(entityCounts)) throw new Error(`${where}.entity_counts doit être un objet`);
   const counts: Record<string, number> = {};
@@ -75,9 +75,9 @@ function graphifyDocument(value: unknown, where: string): GraphifyDocument {
   return {
     storageKey: requiredString(value, "storage_key", where),
     outcome: value.outcome === undefined ? null : requiredString(value, "outcome", where),
-    exitCode: requiredNonNegativeInteger(graphify, "exit_code", `${where}.graphify`),
-    nodes: requiredNonNegativeInteger(graphify, "nodes", `${where}.graphify`),
-    edges: requiredNonNegativeInteger(graphify, "edges", `${where}.graphify`),
+    exitCode: requiredNonNegativeInteger(engram, "exit_code", `${where}.engram`),
+    nodes: requiredNonNegativeInteger(engram, "nodes", `${where}.engram`),
+    edges: requiredNonNegativeInteger(engram, "edges", `${where}.engram`),
     entityCounts: counts,
   };
 }
@@ -92,16 +92,16 @@ function supersededStorageKeys(value: Record<string, unknown>, where: string): R
 }
 
 /**
- * Rebuild the PV semantic aggregate from its short classification and Graphify
+ * Rebuild the PV semantic aggregate from its short classification and Engram
  * reports. Every input is reconciled by immutable CAS storage key so a repeated
  * capture report cannot inflate the production index indicator.
  */
-export function summarizePvGraphifySemantic(
+export function summarizePvEngramSemantic(
   classificationReports: readonly JsonReportInput[],
-  graphifyReports: readonly JsonReportInput[],
-): PvGraphifySemanticSummary {
+  engramReports: readonly JsonReportInput[],
+): PvEngramSemanticSummary {
   const classificationPaths = sortedPaths(classificationReports);
-  const graphifyPaths = sortedPaths(graphifyReports);
+  const engramPaths = sortedPaths(engramReports);
   const eligible = new Set<string>();
   let eligibleRecords = 0;
 
@@ -114,19 +114,19 @@ export function summarizePvGraphifySemantic(
     }
   }
 
-  const documents = new Map<string, GraphifyDocument>();
-  for (const report of [...graphifyReports].sort((left, right) => left.path.localeCompare(right.path))) {
+  const documents = new Map<string, EngramDocument>();
+  for (const report of [...engramReports].sort((left, right) => left.path.localeCompare(right.path))) {
     if (!isRecord(report.value)) throw new Error(`${report.path} doit être un objet`);
     const supersedes = supersededStorageKeys(report.value, report.path);
     const reportDocumentKeys = new Set<string>();
     for (const [index, value] of requiredArray(report.value, "documents", report.path).entries()) {
-      const document = graphifyDocument(value, `${report.path}.documents[${index}]`);
+      const document = engramDocument(value, `${report.path}.documents[${index}]`);
       reportDocumentKeys.add(document.storageKey);
       if (documents.has(document.storageKey) && !supersedes.has(document.storageKey)) {
-        throw new Error(`PV indexé deux fois dans les rapports Graphify: ${document.storageKey}`);
+        throw new Error(`PV indexé deux fois dans les rapports Engram: ${document.storageKey}`);
       }
       if (!eligible.has(document.storageKey)) {
-        throw new Error(`PV Graphify absent de l'univers de classification: ${document.storageKey}`);
+        throw new Error(`PV Engram absent de l'univers de classification: ${document.storageKey}`);
       }
       documents.set(document.storageKey, document);
     }
@@ -137,7 +137,7 @@ export function summarizePvGraphifySemantic(
     }
   }
 
-  let graphifyFailures = 0;
+  let engramFailures = 0;
   let indexedPvs = 0;
   let zeroNodePvs = 0;
   let nodes = 0;
@@ -146,7 +146,7 @@ export function summarizePvGraphifySemantic(
   for (const document of documents.values()) {
     if (document.outcome !== null && document.outcome !== "INDEXED") continue;
     if (document.exitCode !== 0) {
-      graphifyFailures += 1;
+      engramFailures += 1;
       continue;
     }
     if (document.nodes === 0) {
@@ -162,8 +162,8 @@ export function summarizePvGraphifySemantic(
   }
 
   return {
-    contract: "pv-graphify-semantic-all-summary/v1",
-    source_reports: graphifyPaths,
+    contract: "pv-engram-semantic-all-summary/v1",
+    source_reports: engramPaths,
     classification_reports: classificationPaths,
     eligible_records: eligibleRecords,
     unique_captured_pvs: eligible.size,
@@ -171,7 +171,7 @@ export function summarizePvGraphifySemantic(
     processed_pvs: documents.size,
     indexed_pvs: indexedPvs,
     unindexed_pvs: eligible.size - indexedPvs,
-    graphify_failures: graphifyFailures,
+    engram_failures: engramFailures,
     zero_node_pvs: zeroNodePvs,
     graph: { nodes, edges },
     entity_counts: Object.fromEntries(Object.entries(entityCounts).sort(([left], [right]) => left.localeCompare(right))),

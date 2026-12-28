@@ -41,7 +41,7 @@ function main(): void {
   const outcomes = new Map<string, string>();
   const dedupeSkips: string[] = [];
   for (const part of PARTS) {
-    const name = `pv-graphify-semantic-real-universe-20260729-batch-01-part-${part}.json`;
+    const name = `pv-engram-semantic-real-universe-20260729-batch-01-part-${part}.json`;
     const report = read(resolve(COVERAGE, name));
     for (const document of report.documents ?? []) outcomes.set(document.storage_key, document.outcome);
     dedupeSkips.push(...(report.dedupe?.skipped_duplicate_cas_keys ?? []));
@@ -49,7 +49,7 @@ function main(): void {
   const verdicts = lines.map((line: any) => {
     if (line.classification === "PV_LISIBLE_PROPRIETAIRE_CONFIRME") {
       const verdict = outcomes.get(line.storage_key);
-      if (!verdict) throw new Error(`PV confirmé sans verdict Graphify: ${line.storage_key}`);
+      if (!verdict) throw new Error(`PV confirmé sans verdict Engram: ${line.storage_key}`);
       return { slug: line.slug, storage_key: line.storage_key, classification: line.classification, verdict };
     }
     if (line.classification === "PV_LISIBLE_PROPRIETAIRE_NON_CONFIRME") {
@@ -73,7 +73,7 @@ function main(): void {
   }).sort((left: any, right: any) => left.storage_key.localeCompare(right.storage_key));
   const counts: Record<string, number> = {};
   for (const verdict of verdicts) counts[verdict.verdict] = (counts[verdict.verdict] ?? 0) + 1;
-  const report = { contract: "pv-territorial-campaign-verdicts/v1", campaign: CAMPAIGN, classification_reports: classificationNames.map((name) => `work/coverage/${name}`), graphify_reports: PARTS, dedupe: { historical_snapshot: "work/coverage/pv-graphify-semantic-real-universe-20260729-snapshot-01.json", collisions_prevented: dedupeSkips.length, skipped_duplicate_cas_keys: dedupeSkips }, summary: counts, verdicts };
+  const report = { contract: "pv-territorial-campaign-verdicts/v1", campaign: CAMPAIGN, classification_reports: classificationNames.map((name) => `work/coverage/${name}`), engram_reports: PARTS, dedupe: { historical_snapshot: "work/coverage/pv-engram-semantic-real-universe-20260729-snapshot-01.json", collisions_prevented: dedupeSkips.length, skipped_duplicate_cas_keys: dedupeSkips }, summary: counts, verdicts };
   mkdirSync(dirname(output), { recursive: true });
   const temp = `${output}.${process.pid}.tmp`;
   writeFileSync(temp, `${JSON.stringify(report, null, 2)}\n`);

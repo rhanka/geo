@@ -147,7 +147,7 @@ Le bloc suivant est du JSON valide. Les valeurs de `requis|remplacable` et les s
       "refresh": "onk8s-cron"
     },
     "extraction": {
-      "au_carre": {"verdict": "partiel", "source": "packages/qc-sources/src/sources/proces-verbaux-parser.ts:987-1119 détecte les changements par règles; acquisition/src/pv-graphify-semantic-run.ts:1-8 offre pdftotext déterministe; acquisition/src/lib/pv-ocr-artifact.ts:1-35 rend l'OCR durable, mais les graphify runners restent locaux"},
+      "au_carre": {"verdict": "partiel", "source": "packages/qc-sources/src/sources/proces-verbaux-parser.ts:987-1119 détecte les changements par règles; acquisition/src/pv-engram-semantic-run.ts:1-8 offre pdftotext déterministe; acquisition/src/lib/pv-ocr-artifact.ts:1-35 rend l'OCR durable, mais les engram runners restent locaux"},
       "llm": {"ou": "OCR Mistral pour PDF scannés; aucun LLM nécessaire au parseur sémantique déterministe", "requis|remplacable": "absent", "comment": "[FACT] l'OCR est un modèle Document-AI et un artefact S3; [JUDGMENT] OCR seulement si pdftotext est insuffisant, LLM conversationnel non requis."},
       "specificite": "config",
       "refresh": "local"

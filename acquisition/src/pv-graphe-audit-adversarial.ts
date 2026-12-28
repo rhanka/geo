@@ -11,13 +11,13 @@ import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSyn
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { classifyRegulationLegalQuality } from "./lib/pv-graphify-semantic.js";
+import { classifyRegulationLegalQuality } from "./lib/pv-engram-semantic.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..", "..");
 const COVERAGE = resolve(ROOT, "work", "coverage");
 const DATE = "20260728";
-const SUMMARY_PATH = resolve(COVERAGE, `pv-graphify-semantic-all-${DATE}-summary.json`);
+const SUMMARY_PATH = resolve(COVERAGE, `pv-engram-semantic-all-${DATE}-summary.json`);
 const MAX_READ_BYTES = 5_000_000;
 const SAMPLE_SEED = "pv-graphe-audit-adversarial/v1";
 
@@ -33,7 +33,7 @@ interface ReportEntity {
   readonly citation: Citation;
 }
 
-interface GraphifyResult {
+interface EngramResult {
   readonly nodes: number | null;
   readonly edges: number | null;
   readonly exit_code: number;
@@ -46,7 +46,7 @@ interface DocumentReport {
   readonly source_file: string;
   readonly entity_counts: Readonly<Record<string, number>>;
   readonly entities: Readonly<Record<string, readonly ReportEntity[]>>;
-  readonly graphify: GraphifyResult;
+  readonly engram: EngramResult;
 }
 
 interface BatchReport {
@@ -334,7 +334,7 @@ function main(): void {
     for (const document of batch.documents) {
       documentKeys.add(document.storage_key);
       if (loadedDocumentsByStorage.has(document.storage_key) && !supersedes.has(document.storage_key)) {
-        throw new Error(`PV indexé deux fois dans les rapports Graphify: ${document.storage_key}`);
+        throw new Error(`PV indexé deux fois dans les rapports Engram: ${document.storage_key}`);
       }
       loadedDocumentsByStorage.set(document.storage_key, { report_path: reportPath, workspace: batch.workspace, document });
     }
@@ -521,7 +521,7 @@ function main(): void {
     throw new Error(`partition de replay réglementaire incomplète: ${replayPartitionTotal}/${regulations.length}`);
   }
 
-  const zeroNodeDocuments = loadedDocuments.filter((document) => (document.document.graphify.nodes ?? 0) === 0)
+  const zeroNodeDocuments = loadedDocuments.filter((document) => (document.document.engram.nodes ?? 0) === 0)
     .map((document): ZeroNodeFinding => {
       const sourcePath = sourcePathFor(document, document.document.source_file);
       const source = sourceText(sourcePath);
@@ -547,7 +547,7 @@ function main(): void {
     generated_at: generatedAt,
     mode: "read-only",
     input: {
-      summary: `work/coverage/pv-graphify-semantic-all-${DATE}-summary.json`,
+      summary: `work/coverage/pv-engram-semantic-all-${DATE}-summary.json`,
       source_reports: summary.source_reports,
       maximum_read_bytes: MAX_READ_BYTES,
       deterministic_sampling: `sha256(${SAMPLE_SEED} + stable entity key)`,

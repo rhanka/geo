@@ -1,5 +1,5 @@
 /**
- * Read the durable, measured PV Graphify universe.
+ * Read the durable, measured PV Engram universe.
  *
  * The snapshot's `batch` is only the initial balanced control sample.  Batch
  * runners must instead traverse the complete set of source-scoped documents,
@@ -28,7 +28,7 @@ function requiredString(record: Record<string, unknown>, key: string, where: str
  * Missing scope cannot be repaired from a filename or a directory name.
  */
 export function readReadyPvRealUniverse(value: unknown, where: string): ReadyPvRealUniverseDocument[] {
-  if (!isRecord(value) || value.contract !== "pv-graphify-semantic-real-universe/v1") {
+  if (!isRecord(value) || value.contract !== "pv-engram-semantic-real-universe/v1") {
     throw new Error(`univers PV réel invalide: ${where}`);
   }
   const realUniverse = value.real_universe;

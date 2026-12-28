@@ -2,14 +2,14 @@ import { createHash } from "node:crypto";
 
 /**
  * Deterministic, source-grounded semantic fragment for a municipal council
- * minute.  This is deliberately a small subset of Graphify's public
+ * minute.  This is deliberately a small subset of Engram's public
  * Extraction JSON: it contains only assertions we can point back to a
  * verbatim source line for.
  */
 
-export type GraphifyConfidence = "EXTRACTED" | "INFERRED" | "AMBIGUOUS";
+export type EngramConfidence = "EXTRACTED" | "INFERRED" | "AMBIGUOUS";
 
-export interface GraphifyCitation {
+export interface EngramCitation {
   readonly source_file: string;
   readonly source_url?: string;
   readonly source_location: string;
@@ -17,7 +17,7 @@ export interface GraphifyCitation {
   readonly confidence: "EXTRACTED";
 }
 
-export interface GraphifySemanticNode {
+export interface EngramSemanticNode {
   readonly id: string;
   readonly label: string;
   readonly file_type: "document";
@@ -25,7 +25,7 @@ export interface GraphifySemanticNode {
   readonly source_location: string;
   readonly confidence: "EXTRACTED";
   readonly node_type: string;
-  readonly citations: readonly GraphifyCitation[];
+  readonly citations: readonly EngramCitation[];
   readonly registry_id?: string;
   readonly aliases?: readonly string[];
   readonly resolution_number?: string;
@@ -35,20 +35,20 @@ export interface GraphifySemanticNode {
   readonly legal_quality?: RegulationLegalQuality;
 }
 
-export interface GraphifySemanticEdge {
+export interface EngramSemanticEdge {
   readonly source: string;
   readonly target: string;
   readonly relation: string;
-  readonly confidence: GraphifyConfidence;
+  readonly confidence: EngramConfidence;
   readonly source_file: string;
   readonly source_location: string;
-  readonly citations: readonly GraphifyCitation[];
+  readonly citations: readonly EngramCitation[];
 }
 
-/** Exact JSON shape accepted by `graphify extract --semantic`. */
-export interface GraphifySemanticExtraction {
-  readonly nodes: readonly GraphifySemanticNode[];
-  readonly edges: readonly GraphifySemanticEdge[];
+/** Exact JSON shape accepted by `engram extract --semantic`. */
+export interface EngramSemanticExtraction {
+  readonly nodes: readonly EngramSemanticNode[];
+  readonly edges: readonly EngramSemanticEdge[];
   readonly hyperedges: readonly [];
   readonly input_tokens: 0;
   readonly output_tokens: 0;
@@ -84,7 +84,7 @@ export interface MunicipalLotGazetteer {
 }
 
 export interface PvSemanticDocument {
-  /** Relative text file path as seen by the Graphify input directory. */
+  /** Relative text file path as seen by the Engram input directory. */
   readonly source_file: string;
   /** Stable source identity, usually the immutable captured-object key. */
   readonly source_id?: string;
@@ -201,7 +201,7 @@ function sourceLines(text: string): SourceLine[] {
   return text.split(/\r?\n/gu).map((line, index) => ({ number: index + 1, text: line }));
 }
 
-function citation(document: PvSemanticDocument, line: SourceLine): GraphifyCitation {
+function citation(document: PvSemanticDocument, line: SourceLine): EngramCitation {
   return {
     source_file: document.source_file,
     ...(document.source_url ? { source_url: document.source_url } : {}),
@@ -217,8 +217,8 @@ function node(
   nodeType: string,
   document: PvSemanticDocument,
   line: SourceLine,
-  extra: Omit<GraphifySemanticNode, "id" | "label" | "file_type" | "source_file" | "source_location" | "confidence" | "node_type" | "citations"> = {},
-): GraphifySemanticNode {
+  extra: Omit<EngramSemanticNode, "id" | "label" | "file_type" | "source_file" | "source_location" | "confidence" | "node_type" | "citations"> = {},
+): EngramSemanticNode {
   return {
     id,
     label,
@@ -238,7 +238,7 @@ function edge(
   relation: string,
   document: PvSemanticDocument,
   line: SourceLine,
-): GraphifySemanticEdge {
+): EngramSemanticEdge {
   return {
     source,
     target,
@@ -571,8 +571,8 @@ function lotEvidence(lines: readonly SourceLine[], gazetteer: MunicipalLotGazett
   return found;
 }
 
-function dedupeNodes(nodes: readonly GraphifySemanticNode[]): GraphifySemanticNode[] {
-  const byId = new Map<string, GraphifySemanticNode>();
+function dedupeNodes(nodes: readonly EngramSemanticNode[]): EngramSemanticNode[] {
+  const byId = new Map<string, EngramSemanticNode>();
   for (const current of nodes) {
     const previous = byId.get(current.id);
     if (!previous) {
@@ -585,8 +585,8 @@ function dedupeNodes(nodes: readonly GraphifySemanticNode[]): GraphifySemanticNo
   return [...byId.values()];
 }
 
-function dedupeEdges(edges: readonly GraphifySemanticEdge[]): GraphifySemanticEdge[] {
-  const byKey = new Map<string, GraphifySemanticEdge>();
+function dedupeEdges(edges: readonly EngramSemanticEdge[]): EngramSemanticEdge[] {
+  const byKey = new Map<string, EngramSemanticEdge>();
   for (const current of edges) {
     const key = `${current.source}\u0000${current.target}\u0000${current.relation}\u0000${current.source_location}`;
     byKey.set(key, current);
@@ -595,7 +595,7 @@ function dedupeEdges(edges: readonly GraphifySemanticEdge[]): GraphifySemanticEd
 }
 
 /**
- * Produces a Graphify extraction fragment without probabilistic matching.
+ * Produces a Engram extraction fragment without probabilistic matching.
  * Municipality, zones and lots are accepted only through the closed registry
  * passed for this document; none of the lookups consult another municipality.
  */
@@ -604,7 +604,7 @@ export function extractPvSemantic(
   municipalities: readonly MunicipalityGazetteerEntry[],
   zoneGazetteer?: MunicipalZoneGazetteer,
   lotGazetteer?: MunicipalLotGazetteer,
-): GraphifySemanticExtraction {
+): EngramSemanticExtraction {
   assertRelativeSourceFile(document.source_file);
   if (zoneGazetteer && zoneGazetteer.municipality_slug !== document.municipality_slug) {
     throw new Error(`gazetteer de zones hors scope: ${zoneGazetteer.municipality_slug} pour ${document.municipality_slug}`);
@@ -619,8 +619,8 @@ export function extractPvSemantic(
   const session = sessionEvidence(lines);
   const sourceIdentity = document.source_id ?? document.source_file;
   const documentId = stableId("document", sourceIdentity);
-  const nodes: GraphifySemanticNode[] = [];
-  const edges: GraphifySemanticEdge[] = [];
+  const nodes: EngramSemanticNode[] = [];
+  const edges: EngramSemanticEdge[] = [];
 
   // The capture manifest is only an acquisition hint. Without the owner being
   // printed in the document, even a correctly formatted resolution cannot be
@@ -716,17 +716,17 @@ export function extractPvSemantic(
 
 /**
  * Contrôle d'intégrité d'une extraction sémantique avant qu'elle ne serve de
- * fragment Graphify : chaque nœud et chaque arête doit porter au moins une
+ * fragment Engram : chaque nœud et chaque arête doit porter au moins une
  * citation ancrée (fichier, localisation et verbatim non vides), les
  * identifiants de nœud doivent être uniques et chaque arête doit relier deux
  * nœuds présents dans l'extraction. Retourne la liste des manquements ; un
  * tableau vide signifie que l'extraction est source-ancrée et cohérente.
  */
-export function validateExtraction(extraction: GraphifySemanticExtraction): string[] {
+export function validateExtraction(extraction: EngramSemanticExtraction): string[] {
   const problems: string[] = [];
   const nodeIds = new Set<string>();
 
-  const grounded = (citations: readonly GraphifyCitation[]): boolean =>
+  const grounded = (citations: readonly EngramCitation[]): boolean =>
     citations.length > 0 &&
     citations.every((c) => c.source_file.length > 0 && c.source_location.length > 0 && c.quote.length > 0);
 

@@ -1,10 +1,10 @@
 /**
- * PV graphify runner — consume already captured PV documents from a KPI snapshot
- * and execute graphify extract on the `octets_conserves` corpus.
+ * PV engram runner — consume already captured PV documents from a KPI snapshot
+ * and execute engram extract on the `octets_conserves` corpus.
  *
  * Usage:
  *   NODE_OPTIONS=--dns-result-order=ipv4first AWS_MAX_ATTEMPTS=10 \
- *     npx tsx acquisition/src/pv-graphify-run.ts
+ *     npx tsx acquisition/src/pv-engram-run.ts
  */
 
 import { readdirSync, existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
@@ -16,7 +16,7 @@ import { s3Client, getBytes } from "./lib/s3.js";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..", "..");
 const AQUI = resolve(ROOT, "acquisition");
-const RUN_PREFIX = "pv-graphify-run";
+const RUN_PREFIX = "pv-engram-run";
 const DEFAULT_KPI_PREFIX = "pv-capture-kpi-";
 
 interface RawDocument {
@@ -29,7 +29,7 @@ interface RawCapture {
   storage_key?: unknown;
 }
 
-interface GraphifyDocumentRun {
+interface EngramDocumentRun {
   index: number;
   url: string;
   storage_key: string;
@@ -43,8 +43,8 @@ interface GraphifyDocumentRun {
   entity_types: string[];
 }
 
-interface GraphifyRunReport {
-  contract: "pv-graphify-run/v1";
+interface EngramRunReport {
+  contract: "pv-engram-run/v1";
   generated_at: string;
   run_id: string;
   source_kpi_file: string;
@@ -62,7 +62,7 @@ interface GraphifyRunReport {
     entity_type_count: number;
     entity_types: string[];
   };
-  graphify: {
+  engram: {
     command: string;
     args: string[];
     backend: string | null;
@@ -72,7 +72,7 @@ interface GraphifyRunReport {
       aws_max_attempts: string;
     };
   };
-  documents: GraphifyDocumentRun[];
+  documents: EngramDocumentRun[];
 }
 
 interface KpiPayload {
@@ -84,13 +84,13 @@ interface ParsedArgs {
   outFile: string;
   backend: string | null;
   workspace: string;
-  graphifyBin: string;
+  engramBin: string;
   concurrency: number;
 }
 
 function usage(): never {
-  console.log("Usage: npx tsx acquisition/src/pv-graphify-run.ts [--kpi=PATH] [--out=PATH] [--backend=<name|none>] [--workspace=PATH] [--graphify-bin=COMMAND] [--concurrency=N]");
-  console.log("Ex: NODE_OPTIONS=--dns-result-order=ipv4first AWS_MAX_ATTEMPTS=10 npx tsx acquisition/src/pv-graphify-run.ts --kpi=work/coverage/pv-capture-kpi-20260727-084c868acc968fb1.json");
+  console.log("Usage: npx tsx acquisition/src/pv-engram-run.ts [--kpi=PATH] [--out=PATH] [--backend=<name|none>] [--workspace=PATH] [--engram-bin=COMMAND] [--concurrency=N]");
+  console.log("Ex: NODE_OPTIONS=--dns-result-order=ipv4first AWS_MAX_ATTEMPTS=10 npx tsx acquisition/src/pv-engram-run.ts --kpi=work/coverage/pv-capture-kpi-20260727-084c868acc968fb1.json");
   process.exit(0);
 }
 
@@ -118,15 +118,15 @@ function parseArgs(argv: string[]): ParsedArgs {
     return normalized;
   })();
 
-  const workspace = value("workspace") ?? resolve(ROOT, "work", "graphify", RUN_PREFIX);
-  const graphifyBin = value("graphify-bin") ?? resolve(AQUI, "node_modules", ".bin", "graphify");
+  const workspace = value("workspace") ?? resolve(ROOT, "work", "engram", RUN_PREFIX);
+  const engramBin = value("engram-bin") ?? resolve(AQUI, "node_modules", ".bin", "engram");
 
   return {
     kpiFile,
     outFile,
     backend,
     workspace,
-    graphifyBin,
+    engramBin,
     concurrency: concurrencyValue,
   };
 }
@@ -166,7 +166,7 @@ function pickStorageKey(doc: RawDocument): string | null {
 }
 
 function outputRootFromWorkspace(runId: string): string {
-  return resolve(ROOT, "work", "graphify", `${RUN_PREFIX}-${runId}`);
+  return resolve(ROOT, "work", "engram", `${RUN_PREFIX}-${runId}`);
 }
 
 function selectDocuments(payload: KpiPayload): RawDocument[] {
@@ -174,13 +174,13 @@ function selectDocuments(payload: KpiPayload): RawDocument[] {
   return documents.filter((document) => toString(document.state) === "octets_conserves");
 }
 
-function graphifyCommand(bin: string): string {
+function engramCommand(bin: string): string {
   if (existsSync(bin)) return bin;
-  return "graphify";
+  return "engram";
 }
 
 function findGraphArtifacts(dir: string): string[] {
-  const root = resolve(dir, ".graphify");
+  const root = resolve(dir, ".engram");
   if (!existsSync(root)) return [];
   const stack: string[] = [root];
   const candidates: string[] = [];
@@ -262,9 +262,9 @@ function extractFailureReason(rawStdout: string, rawStderr: string): string | nu
   if (text.includes("--backend") && text.includes("no provider api key read")) {
     return "provider API key manquante pour extraction sémantique";
   }
-  if (text.includes("graph is empty")) return "graphify a produit un graphe vide";
-  if (text.includes("does not appear to be a graphify project") || text.includes("no graphify project config")) {
-    return "configuration graphify introuvable";
+  if (text.includes("graph is empty")) return "engram a produit un graphe vide";
+  if (text.includes("does not appear to be a engram project") || text.includes("no engram project config")) {
+    return "configuration engram introuvable";
   }
   if (text.includes("error")) {
     for (const line of text.split("\n")) {
@@ -278,10 +278,10 @@ async function runOne(
   index: number,
   doc: RawDocument,
   workspaceRoot: string,
-  graphify: string,
+  engram: string,
   backend: string | null,
   concurrencySignal: { abort: boolean },
-): Promise<GraphifyDocumentRun> {
+): Promise<EngramDocumentRun> {
   const url = toString(doc.url, `unknown-${index}`);
   const storageKey = pickStorageKey(doc);
   if (!storageKey) {
@@ -290,7 +290,7 @@ async function runOne(
       url,
       storage_key: "",
       manifest_dir: workspaceRoot,
-      command: `${graphify} extract`,
+      command: `${engram} extract`,
       exit_code: -1,
       status: "failed",
       reason: "aucun storage_key dans captures",
@@ -319,7 +319,7 @@ async function runOne(
       url,
       storage_key: storageKey,
       manifest_dir: dir,
-      command: `${graphify} extract`,
+      command: `${engram} extract`,
       exit_code: -1,
       status: "failed",
       reason: error instanceof Error ? error.message : String(error),
@@ -345,7 +345,7 @@ async function runOne(
       url,
       storage_key: storageKey,
       manifest_dir: dir,
-      command: `${graphify} ${args.join(" ")}`,
+      command: `${engram} ${args.join(" ")}`,
       exit_code: -1,
       status: "failed",
       reason: "arrêt demandé",
@@ -362,7 +362,7 @@ async function runOne(
   // rapport de typecheck cible etait « vert par omission ».
   let result: SpawnSyncReturns<string>;
   try {
-    result = spawnSync(graphify, args, {
+    result = spawnSync(engram, args, {
       cwd: AQUI,
       env: execEnv,
       encoding: "utf8",
@@ -375,7 +375,7 @@ async function runOne(
       url,
       storage_key: storageKey,
       manifest_dir: dir,
-      command: `${graphify} ${args.join(" ")}`,
+      command: `${engram} ${args.join(" ")}`,
       exit_code: -1,
       status: "failed",
       reason: error instanceof Error ? error.message : String(error),
@@ -397,10 +397,10 @@ async function runOne(
       url,
       storage_key: storageKey,
       manifest_dir: dir,
-      command: `${graphify} ${args.join(" ")}`,
+      command: `${engram} ${args.join(" ")}`,
       exit_code: result.status ?? -1,
       status: "failed",
-      reason: failure ?? `graphify_exit_${result.status ?? "signal"}`,
+      reason: failure ?? `engram_exit_${result.status ?? "signal"}`,
       nodes: 0,
       edges: 0,
       entity_types: [],
@@ -413,7 +413,7 @@ async function runOne(
       url,
       storage_key: storageKey,
       manifest_dir: dir,
-      command: `${graphify} ${args.join(" ")}`,
+      command: `${engram} ${args.join(" ")}`,
       exit_code: result.status ?? 0,
       status: "empty",
       reason: failure,
@@ -428,7 +428,7 @@ async function runOne(
     url,
     storage_key: storageKey,
     manifest_dir: dir,
-    command: `${graphify} ${args.join(" ")}`,
+    command: `${engram} ${args.join(" ")}`,
     exit_code: 0,
     status: "graph",
     reason: failure,
@@ -449,14 +449,14 @@ function splitToBatches<T>(items: T[], size: number): T[][] {
 async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
   const kpiPath = options.kpiFile ?? latestKpiFile();
-  const graphify = graphifyCommand(options.graphifyBin);
+  const engram = engramCommand(options.engramBin);
   const runId = new Date().toISOString().replace(/[-:]/g, "").replace(/\..+/, "") + "Z";
   const workspace = outputRootFromWorkspace(runId);
   assertWriteableDirectory(workspace);
 
   const payload = JSON.parse(readFileSync(resolve(ROOT, kpiPath), "utf8")) as KpiPayload;
   const selected = selectDocuments(payload);
-  const runs: GraphifyDocumentRun[] = [];
+  const runs: EngramDocumentRun[] = [];
   const entityTypes = new Set<string>();
   const counts = { graph: 0, empty: 0, failed: 0 };
   let totalNodes = 0;
@@ -467,7 +467,7 @@ async function main(): Promise<void> {
   for (const batch of batches) {
     const promises = batch.map(async (doc, offset) => {
       const index = offset + runs.length + 1;
-      return runOne(index, doc, workspace, graphify, options.backend, stop);
+      return runOne(index, doc, workspace, engram, options.backend, stop);
     });
     const results = await Promise.all(promises);
     for (const result of results) {
@@ -481,8 +481,8 @@ async function main(): Promise<void> {
 
   const skippedNoStorageKey = runs.filter((run) => run.storage_key === "").length;
 
-  const report: GraphifyRunReport = {
-    contract: "pv-graphify-run/v1",
+  const report: EngramRunReport = {
+    contract: "pv-engram-run/v1",
     generated_at: new Date().toISOString(),
     run_id: runId,
     source_kpi_file: kpiPath,
@@ -496,8 +496,8 @@ async function main(): Promise<void> {
       entity_type_count: entityTypes.size,
       entity_types: [...entityTypes].sort(),
     },
-    graphify: {
-      command: graphify,
+    engram: {
+      command: engram,
       args: ["extract", ...(options.backend ? ["--backend", options.backend] : []), "--out", "<run-workspace>", "<input-file>"],
       backend: options.backend,
       workspace_root: workspace,

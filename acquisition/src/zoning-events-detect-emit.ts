@@ -300,13 +300,13 @@ function argumentValue(name: string): string | undefined {
 }
 
 async function main(): Promise<void> {
-  const { pvCorpsGraphifySemanticAdapter } = await import("./zoning-events-source-pv-corps.js");
+  const { pvCorpsEngramSemanticAdapter } = await import("./zoning-events-source-pv-corps.js");
   const citiesRaw = argumentValue("--cities");
   if (!citiesRaw) throw new Error("--cities=slug-a,slug-b est requis");
   const outputDirectory = argumentValue("--out") ?? "work/coverage/qc-zoning-events-dryrun";
   const result = await runZoningEventsDryRun({
     cities: citiesRaw.split(",").map((city) => city.trim()).filter(Boolean),
-    adapter: pvCorpsGraphifySemanticAdapter(),
+    adapter: pvCorpsEngramSemanticAdapter(),
     servedZoneCodes: s3ServedZoneCodesReader(),
     outputDirectory,
   });

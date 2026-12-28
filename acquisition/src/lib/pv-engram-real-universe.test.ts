@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { readReadyPvRealUniverse } from "./pv-graphify-real-universe.js";
+import { readReadyPvRealUniverse } from "./pv-engram-real-universe.js";
 
 describe("readReadyPvRealUniverse", () => {
   it("selects the complete READY universe rather than the initial balanced batch", () => {
     const universe = {
-      contract: "pv-graphify-semantic-real-universe/v1",
+      contract: "pv-engram-semantic-real-universe/v1",
       batch: {
         selected_documents: [{ storage_key: "batch-only" }],
       },
