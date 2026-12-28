@@ -25,10 +25,10 @@
       "key": "capture/_runs/pv-20260728T210840Z-0-a5a9ae69-0862-4578-9d57-0860a45027b7/manifest.jsonl",
       "lines": [107, 108, 109, 110, 111, 112, 113, 114, 115, 116]
     },
-    "note": "Le compte de 8 refus fourni dans la mission ne permet pas d'identifier ses huit clés sans lire les artefacts live interdits pv-graphify-semantic-real-universe-*. Le rapprochement read-only des manifestes terminaux donne actuellement 10 CAS distinctes au scope; les 10 sont donc ouvertes ci-dessous, sans en attribuer arbitrairement 8 au classement."
+    "note": "Le compte de 8 refus fourni dans la mission ne permet pas d'identifier ses huit clés sans lire les artefacts live interdits pv-engram-semantic-real-universe-*. Le rapprochement read-only des manifestes terminaux donne actuellement 10 CAS distinctes au scope; les 10 sont donc ouvertes ci-dessous, sans en attribuer arbitrairement 8 au classement."
   },
   "owner_guard_replay": {
-    "implementation": "acquisition/src/pv-graphify-semantic-run.ts:955-962, via printedMunicipalityOwners de acquisition/src/lib/pv-graphify-semantic.ts:308-313",
+    "implementation": "acquisition/src/pv-engram-semantic-run.ts:955-962, via printedMunicipalityOwners de acquisition/src/lib/pv-engram-semantic.ts:308-313",
     "result": {
       "confirmed_scope": 0,
       "contamination_owner_mismatch": 10,
@@ -122,8 +122,8 @@
     "observed": false,
     "conclusion": "Aucun en-tête lu ne dit Hébertville-Station; aucune troncature ne peut donc expliquer les refus documentés. La garde ne doit pas être assouplie sur cette preuve.",
     "relevant_guard_locations": [
-      "acquisition/src/pv-graphify-semantic-run.ts:955-962",
-      "acquisition/src/lib/pv-graphify-semantic.ts:308-313"
+      "acquisition/src/pv-engram-semantic-run.ts:955-962",
+      "acquisition/src/lib/pv-engram-semantic.ts:308-313"
     ]
   },
   "step_2_prefix_pairs": {
@@ -723,6 +723,6 @@
   "proposal": {
     "change_owner_guard": false,
     "reason": "La preuve ne justifie aucun assouplissement: Hébertville-Station n'est pas imprimée dans les en-têtes lus.",
-    "if_a_follow_up_is_approved": "Ne pas réattacher ni indexer automatiquement. Isoler d'abord les mentions de municipalités tierces dans le corps (acquisition/src/lib/pv-graphify-semantic.ts:270-313) en statut unknown/manuel; conserver le refus d'indexer tant qu'un propriétaire de scope n'est pas prouvé par un en-tête."
+    "if_a_follow_up_is_approved": "Ne pas réattacher ni indexer automatiquement. Isoler d'abord les mentions de municipalités tierces dans le corps (acquisition/src/lib/pv-engram-semantic.ts:270-313) en statut unknown/manuel; conserver le refus d'indexer tant qu'un propriétaire de scope n'est pas prouvé par un en-tête."
   }
 }

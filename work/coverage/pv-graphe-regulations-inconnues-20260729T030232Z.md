@@ -12,7 +12,7 @@ Population: 1401 `INCONNUE` sur 2045 `Regulation`; 644 qualifiées (31.49 %). É
 | `d` OPERATEUR_PDF_SEPARE | 1 |
 | `e` AUTRE | 0 |
 
-Cause dominante du tirage: `c` (19/40). Exemple verbatim: [work/graphify/pv-semantic-20260728T220136Z/dolbeau-mistassini/f08496638483.pdf/input/document.txt:427] « AVIS DE MOTION - RÈGLEMENT NUMÉRO 1959-24 CRÉANT UNE RÉSERVE ».
+Cause dominante du tirage: `c` (19/40). Exemple verbatim: [work/engram/pv-semantic-20260728T220136Z/dolbeau-mistassini/f08496638483.pdf/input/document.txt:427] « AVIS DE MOTION - RÈGLEMENT NUMÉRO 1959-24 CRÉANT UNE RÉSERVE ».
 
 `INCONNUE` n’est donc pas majoritairement un verdict honnête dans ce tirage: 15/40 sont des absences vraies, contre 25/40 avec portée, vocabulaire ou extraction à traiter. Cela ne signifie jamais « adopté » ou « en vigueur »: avis de motion, projet, adoption, certificat et entrée en vigueur restent distincts; aucun PV seul ne permet ici de fabriquer une date d’entrée en vigueur.
 
