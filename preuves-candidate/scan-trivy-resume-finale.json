@@ -1,0 +1,23 @@
+{
+  "image": "ghcr.io/rhanka/geo-fetch@sha256:42b743d970998a5620bd0ce24711c015efda1a5e774bff8af3ddc828344ea352",
+  "source": "artifact CI trivy-candidate-app-gdal37-b187d97 (id 18130256431, run 52486023675)",
+  "sha256_du_json_source": "9eee5fbb2116b9e47f15f9428d04bf17c41446059d71ca7e856074bc97b37351",
+  "comptes_par_severite": {
+    "HIGH": 1
+  },
+  "total_lignes": 1,
+  "comparaison_v1": "v1 (fd6a95b) : HIGH=35, CRITICAL=2 (37 lignes) dont 36 node-pkg de l arbre npm embarque du tarball Node 22 ; v2 : suppression de cet arbre au runtime -> 0 ligne node-pkg ; reste 0 ubuntu + 1 python-pkg HIGH",
+  "lignes": [
+    {
+      "paquet": "GDAL",
+      "version": "3.7.3",
+      "cve": "CVE-2026-49014",
+      "severite": "HIGH",
+      "statut": "fixed",
+      "corrige_en": "3.13.1",
+      "cible": "Python",
+      "classe": "lang-pkgs",
+      "pkg_path": "usr/lib/python3/dist-packages/GDAL-3.7.3.egg-info/PKG-INFO"
+    }
+  ]
+}

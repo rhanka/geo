@@ -49,3 +49,27 @@ Image : `ghcr.io/rhanka/geo-fetch:candidate-app-gdal37-fd6a95b`
   (sondage sur images publiques osgeo avec SHP synthétique ; aucun build/poussé d'image, aucune donnée
   privée) — accepté et consigné.
 - `candidate-build.yml` : filtré par `paths` (`Dockerfile.candidate` + lui-même) → non redéclenché.
+
+## Section v2 — image applicative finale (reconstruction unique, 29/12/2026)
+
+Image : `ghcr.io/rhanka/geo-fetch:candidate-app-gdal37-b187d97`
+= `ghcr.io/rhanka/geo-fetch@sha256:42b743d970998a5620bd0ce24711c015efda1a5e774bff8af3ddc828344ea352`
+(commit `b187d9752`, run CI `candidate-app-build` 52486023675 ; Node 26.15.1, runtime sans npm,
+apt sur snapshot Ubuntu). Fiche complète : `FICHE-FINALE.md` (locale :
+`.evidence-phase-a/phase-a-candidate/FICHE-FINALE.md`). Le lot harnais est sur la branche distante
+`feat/phase-a-fix-record` (commit `c4425bb01`).
+
+| Fichier | Provenance (archive locale `finale/`) | sha256 |
+|---|---|---|
+| `FICHE-FINALE.md` | `.evidence-phase-a/phase-a-candidate/FICHE-FINALE.md` | `cb14ceb410f32eba83d2f485ff2f92446b44391ace15092f4838fa70e86ad2f7` |
+| `compare-finale.json` | `finale/compare.json` (verdict `identical`, findings 0) | `a464b17c1a8d0cfd8525c76f23a657136a9b7a9fd2d2dca4fc44b700d3a9bca1` |
+| `compare-finale.exit.txt` | `finale/compare.exit.txt` (= `0`) | `9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa` |
+| `ecarts-lecture-a7-finale.json` | `finale/ecarts-lecture-a7.json` (lecture pure : 0 écart sur 1446) | `bf807ac3a271a51c41f35321fc306d0739fa6757d2501fd495e64a34e839fbe3` |
+| `version-temoin-finale.txt` | `finale/old/version.txt` (`GDAL 3.6.2, released 2023/01/02`) | `d9f77284dd9aa8ecef580bb4b018b1cf577dbe52a20acf1735aec4cc4ae6a085` |
+| `version-candidate-finale.txt` | `finale/new/version.txt` (`GDAL 3.7.3, released 2023/10/30`) | `61868827de42c8a2370be74cddab095ddbb2f53d24e4cbec35ce5ae466ee8a3e` |
+| `scan-trivy-resume-finale.json` | dérivé du JSON trivy de l'image finale (HIGH = 1, CRITICAL = 0) | `f4a8fc66776e7b0d6ae732efeef9883d521d2b767ec0235db423edcbdada8707` |
+| `dpkg-query-finale.txt` | liste des versions de paquets installés (paquets figés v2) | `e7f6064c1b97d9e55c136457bc1776331070a672b4a700b74a3c5ccdb90295c8` |
+
+Mêmes exclusions qu'en v1 (aucune donnée privée, aucun `out.geojson`, aucun rapport trivy brut).
+Effet du push : `candidate-app-build` filtré par paths → non redéclenché ; `gdal-sondage` sans
+filtre → redéclenché (accepté et consigné comme en v1).
