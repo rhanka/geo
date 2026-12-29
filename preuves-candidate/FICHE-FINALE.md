@@ -173,10 +173,15 @@ dernière capture proof-bound).
   `fsGroup: 65532`, `seccompProfile RuntimeDefault` ; conteneurs `allowPrivilegeEscalation: false`,
   `capabilities drop ALL`. L'initContainer `ancienne` tourne jusqu'à complétion avant le conteneur
   `nouvelle` → le pod ne dépasse jamais les ressources d'un seul conteneur (quota geo-preprod).
-- **Ce qui est LU** : le brut CAS preprod (`--raw-cas-key raw/cptaq/cas/e7798c5f…e4921.bin`) et le
-  manifest de capture (`--capture-manifest-key capture/_runs/constraints-20260901T131718Z…/manifest.jsonl`)
-  dans le bucket `sentropic-geo-preprod`, namespace `geo-preprod`, via le secret `geo-s3-credentials`
-  (`envFrom secretRef` — référence seule, aucune valeur dans le manifest). Lecture seule S3.
+- **Ce qui est LU** (correction C2 de la relecture finale — le runner lit **4 objets S3**, pas 2) :
+  le brut CAS preprod (`--raw-cas-key raw/cptaq/cas/e7798c5f…e4921.bin`), son pendant
+  `raw/cptaq/cas/e7798c5f…e4921.bin.meta.json`, le manifest de capture
+  (`--capture-manifest-key capture/_runs/constraints-20260901T131718Z…/manifest.jsonl`) et
+  `normalized/qc-admin-boundaries/qc-municipalites.geojson`, dans le bucket `sentropic-geo-preprod`,
+  namespace `geo-preprod`, via le secret `geo-s3-credentials` (`envFrom secretRef` — référence
+  seule, aucune valeur dans le manifest). Lecture seule S3 ; l'absence de l'un des quatre objets
+  fait échouer le Job. Le rendu prend **automatiquement la dernière capture** : si une capture plus
+  récente existe, le brut rendu ne sera plus `e7798c5f…` — vérifier la clé rendue avant `apply`.
 - **Ce qui est ECRIT et où** : **aucune écriture S3** (pas de `--publish` ; `dry_run: true` ;
   `publication_object_count` simulé, 28 attendu) ; les résumés JSON sont imprimés dans les **logs des
   deux conteneurs** (`ancienne` puis `nouvelle`) ; côté cluster : création du **Job et de ses pods**
@@ -256,6 +261,13 @@ dédié à ajouter sur la branche). Preuves : `finale/sonde-6c-geogdal/`.
   simple) et les classes de dérive du brut réel ne se reproduisent pas sur SHP réécrit/synthétique.
   Pour en faire la cible il faudrait **re-épingler GDAL** (p.ex. 3.7.3) dans le lock base-images **et**
   rejouer la Phase A complète sur le brut réel avec une image applicative construite dessus.
+  Limites de ce re-épinglage (relecture finale, `unverified` comme cible) : (1) le lock assemble
+  `gdal` 3.13.4-r1 et `gdal-tools-geo` 3.13.3-r6 repris de paquets Wolfi — la disponibilité d'un
+  paquet Wolfi 3.7.3 est `unknown`, à défaut il faut compiler GDAL ; (2) revenir à 3.7.3 réintroduit
+  CVE-2026-49014 (HIGH avec correctif), que le gate du dépôt base-images
+  (`grype --only-fixed --fail-on high`) bloquerait si grype la détecte ; (3) le témoin synthétique
+  **ne discrimine pas** : 3.13.4 le passe alors qu'il est NO-GO sur le brut réel — un succès sur ce
+  témoin ne vaut pas validation, seule la Phase A complète sur le brut réel tranche.
 
 ## 8. Limites restantes
 
@@ -268,7 +280,11 @@ dédié à ajouter sur la branche). Preuves : `finale/sonde-6c-geogdal/`.
   Les artifacts CI expirent (rétention GitHub).
 - **Harnais sous Node >= 26 : LEVÉE** — rejoué sous Node 26.15.1 (tarball officiel, sha256 vérifié) +
   vitest 4.1.12, en `nice` : **44 tests passés, exit 0**, y compris le test du Job épinglé sur le
-  nouveau digest ; sortie consignée (`finale/harnais-node26.txt`, avec `node --version` et le sha).
+  nouveau digest ; sortie consignée (`finale/harnais-node26.txt`). Précision (relecture finale) :
+  cette sortie porte le sha du commit **parent `e7412c92c`** — les tests ont tourné sur l'arbre
+  alors non commité, pas sur `c4425bb01` ; et le **compare** de la Phase A a tourné sous
+  **Node 22.22.1** (`replay.log`). Le rejeu des tests sous Node ≥ 26 sur `c4425bb01` reste à faire
+  avant un GO.
 - **Pull cluster de l'image candidate non vérifié** (6b : sonde interdite par swarm, tentée quand
   même, credentials tenant refusés `Unauthorized` avant toute création) — pré-condition Phase B à
   lever via k8s (renouvellement des credentials par le propriétaire), sans aucun contournement et
@@ -276,7 +292,9 @@ dédié à ajouter sur la branche). Preuves : `finale/sonde-6c-geogdal/`.
 - **Phase B soumise à l'accord owner** : rien n'a été déployé ni installé en cluster (la sonde 6b,
   pourtant interdite, n'a rien créé — refus du serveur avant création) ; le GO/NO-GO Phase B reste
   une décision owner.
-- **CVE GDAL/netCDF CVE-2026-49014** : mitigation structurelle (driver netCDF absent de l'image),
+- **CVE GDAL/netCDF CVE-2026-49014** : mitigation structurelle (driver netCDF très probablement
+  absent de l'image — `unverified` : aucun `ogrinfo --formats` consigné, et l'inventaire dpkg ne
+  voit pas GDAL copié sous `/usr/local` et `/usr`),
   réserve documentée (§5) ; pas de montée de version évidente.
 - **Warning winding 3.7.3** sur le brut réel : présent au stderr de la candidate mais sans aucun
   écart de lecture ni de sortie sur CE brut (§4) ; 17 features déclenchant l'heuristique identifiées
@@ -294,7 +312,9 @@ dédié à ajouter sur la branche). Preuves : `finale/sonde-6c-geogdal/`.
   commitée dans `preuves-candidate/FICHE-FINALE.md` (branche `feat/gdal-sondage`).
 - Preuves locales complètes : `.evidence-phase-a/phase-a-candidate/finale/` (`compare.json`,
   `compare.exit.txt`, `ecarts-lecture-a7.json/.txt`, `old/`, `new/`, `replay.log`, `pull-*.log`,
-  `dryserve.yaml`, `ci/` (trivy + dpkg-query), `smoke-local/`, `tests-local/`, `sonde-6b-k8s/`,
+  `dryserve.yaml` (**périmé — ne pas appliquer** : rendu avant le commit `c4425bb01`, il épingle
+  encore le témoin des deux côtés ; le Job adapté vit dans `feat/phase-a-fix-record` `c4425bb01`),
+  `ci/` (trivy + dpkg-query), `smoke-local/`, `tests-local/`, `sonde-6b-k8s/`,
   `sonde-6c-geogdal/`, `harnais-node26.txt`, scripts de rejeu et de sonde).
 - Dossier commité `preuves-candidate/` (worktree `gdal-sondage`, branche `feat/gdal-sondage`) :
   fiche finale, compare JSON nouveau + exit, écarts-lecture JSON, versions des deux côtés, résumé
