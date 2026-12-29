@@ -100,7 +100,9 @@ async function compareWith(
 }
 
 /** Compare two explicit GeoJSON payloads (old side keeps the 3.6.2 version string). Used to pin the
- * drift classes diagnosed on the real Phase A captures (GDAL 3.13.4 reader repairs). */
+ * drift classes diagnosed on the original Phase A captures, where GDAL 3.6.2 followed the
+ * reference behaviour observed on those geometries: replayed here as synthetic payloads, with no
+ * claim that the GDAL 3.13.4 reader repairs anything on these fixtures. */
 async function compareSides(before: unknown, after: unknown): Promise<CompareReport> {
   return buildReport(
     await side(capture({ geojson: before })),
@@ -245,13 +247,14 @@ describe("drift classification", () => {
     expect(classes(await compareWith({ geojson }))).toEqual(["blocking:geometry-unclassified"]);
   });
 
-  // Phase A diagnosed drift classes (GDAL 3.13.4 shapefile reader repairs rings that
-  // GDAL 3.6.2 read verbatim): pinned here so the compare never goes blind on them.
-  it("a served ring loses a consecutive duplicate vertex (reader repair): blocking constraint-ref, structure differs", async () => {
+  // Drift classes diagnosed on the original Phase A captures, where GDAL 3.6.2 followed the
+  // reference behaviour observed on these geometries: pinned here as synthetic mutations so
+  // the compare never goes blind on them.
+  it("a served ring loses a consecutive duplicate vertex: blocking constraint-ref, structure differs", async () => {
     const before = source();
     const ring = before.features[0]!.geometry.coordinates[0]!;
     ring.splice(2, 0, [...ring[1]!]); // GDAL 3.6.2 kept consecutive duplicates
-    const after = source(); // GDAL 3.13.4 reader removed the duplicate
+    const after = source(); // the 3.13.4 capture no longer carries the duplicate; reader role plausible per E1 (the duplicate class does not reproduce on the rewritten SHP)
     const report = await compareSides(before, after);
     expect(classes(report)).toEqual(["blocking:constraint-ref"]);
     expect(report.findings[0]!.details).toMatchObject({
@@ -262,7 +265,7 @@ describe("drift classification", () => {
     });
   });
 
-  it("a served ring is split into two rings (reader repair at a self-intersection): blocking constraint-ref", async () => {
+  it("a served ring is split into two rings at a self-intersection: blocking constraint-ref", async () => {
     const before = source();
     const after = source();
     const [A, B, C, D] = before.features[0]!.geometry.coordinates[0]!;
@@ -280,7 +283,7 @@ describe("drift classification", () => {
     });
   });
 
-  it("an unserved feature rewrapped as a single-member MultiPolygon (reader repair): blocking geometry-type + geometry-unclassified", async () => {
+  it("an unserved feature rewrapped as a single-member MultiPolygon: blocking geometry-type + geometry-unclassified", async () => {
     const before = source();
     const after = source() as FeatureCollection;
     const polygon = after.features[1]!.geometry as Polygon; // "Zone non agricole", not served
@@ -295,7 +298,7 @@ describe("drift classification", () => {
     });
   });
 
-  it("a served exterior ring is rotated to a new start vertex (reader repair): blocking constraint-ref", async () => {
+  it("a served exterior ring is rotated to a new start vertex: blocking constraint-ref", async () => {
     const before = source();
     const [A, B, C, D] = before.features[0]!.geometry.coordinates[0]!;
     const after = source();
@@ -308,7 +311,7 @@ describe("drift classification", () => {
     });
   });
 
-  it("a served exterior visiting a pinch vertex twice is split and rotated (reader repair): blocking constraint-ref", async () => {
+  it("a served exterior visiting a pinch vertex twice is split and rotated: blocking constraint-ref", async () => {
     const S = [-75, 44.5], A = [-74, 44.5], P = [-73, 45], B = [-73.5, 45.5], C = [-73, 46], D = [-74, 46];
     const before = source();
     before.features[0]!.geometry = { type: "Polygon", coordinates: [[S, A, P, B, C, P, D, S]] };
@@ -321,7 +324,7 @@ describe("drift classification", () => {
     });
   });
 
-  it("rings of an unserved feature are reordered (reader repair): blocking geometry-unclassified", async () => {
+  it("rings of an unserved feature are reordered: blocking geometry-unclassified", async () => {
     const ext = square(-70, 47, -69, 48).coordinates[0]!;
     const hole1 = square(-69.8, 47.2, -69.6, 47.4).coordinates[0]!;
     const hole2 = square(-69.4, 47.5, -69.2, 47.8).coordinates[0]!;
@@ -337,7 +340,7 @@ describe("drift classification", () => {
     });
   });
 
-  it("a served feature gains a split-off tiny loop as a second MultiPolygon member (reader repair): blocking geometry-type + constraint-ref", async () => {
+  it("a served feature gains a split-off tiny loop as a second MultiPolygon member: blocking geometry-type + constraint-ref", async () => {
     const ext = square(-75, 44.5, -71, 46).coordinates[0]!;
     const hole = square(-74, 45, -72, 45.5).coordinates[0]!;
     const before = source();
@@ -522,8 +525,16 @@ describe("process exit codes", () => {
   }, TIMEOUT_MS);
 });
 
+// Candidate applicative v2 digest (ordres swarm du 29/12, ETAPE 4) : the distinct candidate
+// evaluated in Phase A on the same raw as the witness (rejeu A1-A7 + lecture pure A7). The same
+// digest is required in the Phase A and Phase B evidence, and the Phase A verdict on that digest
+// is the pre-condition of the pin in cptaq-dryserve-job.yaml (see README GO/NO-GO). Any rebuild
+// changes the digest and requires a new Phase A replay before re-pinning.
+const CANDIDATE_APP_V2_IMAGE =
+  "ghcr.io/rhanka/geo-fetch@sha256:42b743d970998a5620bd0ce24711c015efda1a5e774bff8af3ddc828344ea352";
+
 describe("cptaq-dryserve-job.yaml", () => {
-  it("renders to one Job that runs the same dry-run command in two pinned images", async () => {
+  it("renders to one Job that runs the same dry-run command in the witness image (ancienne) and the pinned candidate digest (nouvelle)", async () => {
     const template = await readFile(new URL("./cptaq-dryserve-job.yaml", import.meta.url), "utf8");
     const runStamp = "constraints-20260901T131718Z-0-542687d9-0d5d-4d82-ba23-85fb18e35108";
     const rawCasKey = `raw/cptaq/cas/${"a".repeat(64)}.bin`;
@@ -542,11 +553,20 @@ describe("cptaq-dryserve-job.yaml", () => {
     const { name: newName, image: newImage, ...newRest } = pod.containers[0];
     expect([oldName, newName]).toEqual(["ancienne", "nouvelle"]);
     expect(oldImage).toMatch(/^ghcr\.io\/rhanka\/geo-api@sha256:[0-9a-f]{64}$/);
-    // Phase A verdict: the geo-fetch candidate (GDAL 3.13.4) reassembles shapefile polygons
-    // and changes constraint_refs, so the candidate stays pinned to the GDAL 3.6.2 image
-    // until geo-fetch is rebuilt on GDAL 3.6.2 (see the job yaml comment and
-    // evidence/phase-a-fix/RAPPORT-FIN.md). Pin that contract here.
-    expect(newImage).toBe(oldImage);
+    // Anchor the witness digest on cptaq-serve-job.yaml, so a silent drift of either
+    // dry-serve pin away from the serve Job fails here instead of passing unnoticed.
+    const serveTemplate = await readFile(new URL("./cptaq-serve-job.yaml", import.meta.url), "utf8");
+    const serveJob = parse(serveTemplate);
+    const witnessImage: string = serveJob.spec.template.spec.containers[0].image;
+    expect(witnessImage).toMatch(/^ghcr\.io\/rhanka\/geo-api@sha256:[0-9a-f]{64}$/);
+    expect(oldImage).toBe(witnessImage);
+    // Phase A verdict on THIS digest (rejeu A1-A7 + lecture pure A7, same raw and witness,
+    // preuves .evidence-phase-a/phase-a-candidate/finale/) is the pre-condition of the pin:
+    // nouvelle must equal the pinned candidate digest and be distinct from the witness.
+    // The historical NO-GO (geo-fetch@sha256:0ce3b62e… GDAL 3.13.4, RAPPORT-FIN.md) applied
+    // only until a distinct candidate digest existed and passed Phase A.
+    expect(newImage).toBe(CANDIDATE_APP_V2_IMAGE);
+    expect(newImage).not.toBe(oldImage);
     // Everything but the image is identical, and neither side can publish.
     expect(newRest).toEqual(oldRest);
     expect(newRest.command).toEqual(["node", "packages/geo/dist/constraints/cptaq-runner.js"]);

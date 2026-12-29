@@ -1,5 +1,11 @@
-# CPTAQ dry-serve, Phase B: the same cptaq-runner in the current image, then in the candidate image,
-# on the same proof-bound raw. Procedure and GO/NO-GO: deploy/constraints/README.md.
+# CPTAQ dry-serve, Phase B: the same cptaq-runner in the witness image (ancienne), then in the
+# candidate image (nouvelle), on the same proof-bound raw. Procedure and GO/NO-GO:
+# deploy/constraints/README.md. nouvelle carries the DISTINCT candidate digest evaluated in
+# Phase A on this same raw (ordres swarm du 29/12, ETAPE 4) : the same digest is required in the
+# Phase A and Phase B evidence, and the Phase A verdict on that digest is the pre-condition of
+# this pin (see GO below). The historical NO-GO pin (both sides on the witness digest) applied
+# only until a distinct candidate digest existed and passed Phase A; any other digest requires
+# its own Phase A replay before being pinned here.
 #
 # NO S3 WRITE: neither container passes `--publish`, and the runner is a dry run without it. Both only
 # read S3 and print a JSON summary (dry_run: true, 4 snapshot_sha256) to compare.
@@ -43,18 +49,19 @@ spec:
         securityContext: &sc { allowPrivilegeEscalation: false, capabilities: { drop: ["ALL"] } }
         volumeMounts: &vm [ { name: tmp, mountPath: /tmp } ]
       containers:
-      # Candidate BLOCKED by Phase A (evidence/phase-a-fix/RAPPORT-FIN.md): geo-fetch v0.6.6
-      # (GDAL 3.13.4) reassembles shapefile polygon parts (ring splits at pinch vertices,
-      # ring rotation/reordering, junction-point removal, Polygon->MultiPolygon promotion),
-      # which changes constraint_ref on 5 served features. No ogr2ogr flag or GDAL config
-      # restores the GDAL 3.6.2 verbatim part assembly (tested: RFC7946 off,
-      # OGR_ORGANIZE_POLYGONS DEFAULT/ONLY_CCW/SKIP, open options, GeoJSON lco list).
-      # Until geo-fetch is rebuilt on GDAL 3.6.2, the only image that reproduces the served
-      # refs is the current geo-api pin (GDAL 3.6.2, node 22), so the candidate is pinned
-      # to it: this validates the runner, not an image change. Replace this digest with the
-      # geo-fetch digest rebuilt on GDAL 3.6.2 when it exists, then re-run Phase A.
+      # Candidate applicative v2 (ordres swarm du 29/12, ETAPE 4) : geo-fetch reconstruit sur
+      # GDAL 3.7.3 + Node 26.15.1, runtime SANS npm/corepack, paquets apt figes sur le snapshot
+      # Ubuntu 20261228T000000Z. Digest epingle ci-dessous — MEME digest exigé dans les preuves
+      # Phase A et Phase B, et verdict Phase A sur CE digest (rejeu A1-A7 + lecture pure A7,
+      # memes brut et temoin) comme pre-condition de ce pin : voir deploy/constraints/README.md
+      # (GO/NO-GO) et les preuves .evidence-phase-a/phase-a-candidate/finale/. L'historique NO-GO
+      # (geo-fetch@sha256:0ce3b62e… GDAL 3.13.4, evidence/phase-a-fix/RAPPORT-FIN.md) reste la
+      # reproduction du blocage historique uniquement et ne concerne pas ce digest. Toute
+      # reconstruction de l'image change le digest et impose un nouveau rejeu Phase A avant
+      # tout re-pin ici ; le tag candidate-app-gdal37-b187d97 n'est jamais une etiquette de
+      # production.
       - name: nouvelle
-        image: ghcr.io/rhanka/geo-api@sha256:8e572cb5e16a04509738b71a2019d141958cd20ed2c704a7bb0bf3ff5e0bc827
+        image: ghcr.io/rhanka/geo-fetch@sha256:42b743d970998a5620bd0ce24711c015efda1a5e774bff8af3ddc828344ea352
         command: ["node","packages/geo/dist/constraints/cptaq-runner.js"]
         args: ["--raw-cas-key","REPLACE_RAW_KEY","--capture-manifest-key","REPLACE_MANIFEST_KEY"]
         env: *env

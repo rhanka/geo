@@ -1,0 +1,141 @@
+{
+  "verdict": "blocking",
+  "exit_code": 1,
+  "old": {
+    "gdal_version": "GDAL 3.6.2, released 2023/01/02",
+    "layers": [
+      {
+        "name": "zone_agricole_l",
+        "geometryType": "Line String"
+      },
+      {
+        "name": "zone_agricole_s",
+        "geometryType": "Polygon"
+      }
+    ],
+    "source_crs_wkt": "GEOGCRS[\"NAD83\",DATUM[\"North American Datum 1983\",ELLIPSOID[\"GRS 1980\",6378137,298.257222101,LENGTHUNIT[\"metre\",1]]],PRIMEM[\"Greenwich\",0,ANGLEUNIT[\"degree\",0.0174532925199433]],CS[ellipsoidal,2],AXIS[\"latitude\",north,ORDER[1],ANGLEUNIT[\"degree\",0.0174532925199433]],AXIS[\"longitude\",east,ORDER[2],ANGLEUNIT[\"degree\",0.0174532925199433]],ID[\"EPSG\",4269]]",
+    "feature_count": 1446,
+    "agricole_count": 510,
+    "constraint_refs_sha256": "7ee9e6fbdbf320abe392ec3ef8f91fcf7e90c13dc2e61f409ae2dfea61d81a4a",
+    "geojson_sha256": "60e2d5341fb3bd88ae7e9a2983d6c52f99dd26460b15439d00c449faca55f05d",
+    "canonical_geojson_sha256": "b3e4102300e2f00df762e742e4055a9830c96141889d6cdafa0c4e28951610f4"
+  },
+  "new": {
+    "gdal_version": "GDAL 3.13.4 \"Iowa City\", released 2026/12/07",
+    "layers": [
+      {
+        "name": "zone_agricole_l",
+        "geometryType": "Line String"
+      },
+      {
+        "name": "zone_agricole_s",
+        "geometryType": "Polygon"
+      }
+    ],
+    "source_crs_wkt": "GEOGCRS[\"NAD83\",DATUM[\"North American Datum 1983\",ELLIPSOID[\"GRS 1980\",6378137,298.257222101,LENGTHUNIT[\"metre\",1]]],PRIMEM[\"Greenwich\",0,ANGLEUNIT[\"degree\",0.0174532925199433]],CS[ellipsoidal,2],AXIS[\"latitude\",north,ORDER[1],ANGLEUNIT[\"degree\",0.0174532925199433]],AXIS[\"longitude\",east,ORDER[2],ANGLEUNIT[\"degree\",0.0174532925199433]],ID[\"EPSG\",4269]]",
+    "feature_count": 1446,
+    "agricole_count": 510,
+    "constraint_refs_sha256": "f581195963c83e40eab0b59678363f1556ba6731cf191f480b9df0766953d114",
+    "geojson_sha256": "5a98279e7cc37ca3e61f2ef60f51762525c4e7838467d1b5e6a90684629c81cb",
+    "canonical_geojson_sha256": "28991554419a03c0b06569dd73fef4cd3b616bc9d2cc1d85f880aff957436c4a"
+  },
+  "findings": [
+    {
+      "code": "geometry-type",
+      "class": "blocking",
+      "message": "feature geometry type differs",
+      "details": {
+        "count": 4,
+        "feature_indexes": [
+          171,
+          245,
+          380,
+          1363
+        ]
+      }
+    },
+    {
+      "code": "constraint-ref",
+      "class": "blocking",
+      "message": "constraint_ref added, lost or modified",
+      "details": {
+        "added": 5,
+        "lost": 5,
+        "added_sample": [
+          "cptaq-zone-agricole:79e71ffbb092cbb3febef228364021dca49b56c5f7259b196affe4b1bb4c622c",
+          "cptaq-zone-agricole:a38bf98f852ac07e23f3813056253ccceff14ce45ebe90f8fd3ab6dc3cb6b2d7",
+          "cptaq-zone-agricole:ae9f3d0fce9a753d8d333fa304d0cd97c670081345b914811164a89618136e6c",
+          "cptaq-zone-agricole:dbf765f09d7b129961d057e059f47ef3d2b4093c41952978c3f4fc737cdd9058",
+          "cptaq-zone-agricole:f7b91babe8ba8ce5f30a5ea4c4d44d0aaa9ea003315b6a05c2b67112be00e397"
+        ],
+        "lost_sample": [
+          "cptaq-zone-agricole:036e003b2458eaaa0b41532c1cfab0f6be3aeff5ea8415a3ac8d762652415ce2",
+          "cptaq-zone-agricole:4376a084172a5cf4905bdac0139b04a6b46f63d7c0e2ce07b14a89f9b25d6968",
+          "cptaq-zone-agricole:65764ee9de889c06f32e88e9be1da253a8ccadbbc4d905d4eb3529bc655a0f15",
+          "cptaq-zone-agricole:76596e3735e306d2076be45966bd403042a25c0325b7523e42a87a38f0be761e",
+          "cptaq-zone-agricole:ea4e60f313efe5dfd08a5dbe527115de20c6779807db0838c7e990d93d149d2a"
+        ],
+        "changed_features": 5,
+        "changed_sample": [
+          {
+            "feature_index": 171,
+            "old_ref": "cptaq-zone-agricole:65764ee9de889c06f32e88e9be1da253a8ccadbbc4d905d4eb3529bc655a0f15",
+            "new_ref": "cptaq-zone-agricole:79e71ffbb092cbb3febef228364021dca49b56c5f7259b196affe4b1bb4c622c",
+            "max_delta_degrees": "vertex structure differs"
+          },
+          {
+            "feature_index": 218,
+            "old_ref": "cptaq-zone-agricole:036e003b2458eaaa0b41532c1cfab0f6be3aeff5ea8415a3ac8d762652415ce2",
+            "new_ref": "cptaq-zone-agricole:dbf765f09d7b129961d057e059f47ef3d2b4093c41952978c3f4fc737cdd9058",
+            "max_delta_degrees": "vertex structure differs"
+          },
+          {
+            "feature_index": 264,
+            "old_ref": "cptaq-zone-agricole:ea4e60f313efe5dfd08a5dbe527115de20c6779807db0838c7e990d93d149d2a",
+            "new_ref": "cptaq-zone-agricole:a38bf98f852ac07e23f3813056253ccceff14ce45ebe90f8fd3ab6dc3cb6b2d7",
+            "max_delta_degrees": "vertex structure differs"
+          },
+          {
+            "feature_index": 369,
+            "old_ref": "cptaq-zone-agricole:4376a084172a5cf4905bdac0139b04a6b46f63d7c0e2ce07b14a89f9b25d6968",
+            "new_ref": "cptaq-zone-agricole:f7b91babe8ba8ce5f30a5ea4c4d44d0aaa9ea003315b6a05c2b67112be00e397",
+            "max_delta_degrees": "vertex structure differs"
+          },
+          {
+            "feature_index": 1363,
+            "old_ref": "cptaq-zone-agricole:76596e3735e306d2076be45966bd403042a25c0325b7523e42a87a38f0be761e",
+            "new_ref": "cptaq-zone-agricole:ae9f3d0fce9a753d8d333fa304d0cd97c670081345b914811164a89618136e6c",
+            "max_delta_degrees": "vertex structure differs"
+          }
+        ]
+      }
+    },
+    {
+      "code": "geometry-unclassified",
+      "class": "blocking",
+      "message": "geometry differs without any constraint_ref change (feature not served, or reordered): not listed in the plan, blocking by default",
+      "details": {
+        "count": 2,
+        "changed_sample": [
+          {
+            "feature_index": 245,
+            "old_ref": null,
+            "new_ref": null,
+            "max_delta_degrees": "vertex structure differs"
+          },
+          {
+            "feature_index": 380,
+            "old_ref": null,
+            "new_ref": null,
+            "max_delta_degrees": "vertex structure differs"
+          }
+        ]
+      }
+    },
+    {
+      "code": "ogrinfo-text",
+      "class": "neutral",
+      "message": "raw ogrinfo text differs; the parsed values are classified separately, record the text diff"
+    }
+  ]
+}
