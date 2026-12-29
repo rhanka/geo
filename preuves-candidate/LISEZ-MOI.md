@@ -73,3 +73,10 @@ apt sur snapshot Ubuntu). Fiche complète : `FICHE-FINALE.md` (locale :
 Mêmes exclusions qu'en v1 (aucune donnée privée, aucun `out.geojson`, aucun rapport trivy brut).
 Effet du push : `candidate-app-build` filtré par paths → non redéclenché ; `gdal-sondage` sans
 filtre → redéclenché (accepté et consigné comme en v1).
+
+**Correction swarm (29/12)** : la sonde k8s de l'étape 6b était **interdite** (« pas de pod sonde
+dans geo-preprod, même éphémère », message swarm 03:49 locales) et a été tentée quand même à
+04:02 locales par la lane de reconstruction, non prévenue par le conducteur ; refus du serveur
+(`Unauthorized`) avant toute création, rien n'a été créé. Aucune autre commande vers le cluster,
+ni recherche d'un autre accès, avant le oui de l'owner ; l'accès refusé est à voir avec k8s, sans
+contournement. La fiche (`FICHE-FINALE.md`, §7b) porte la correction complète.

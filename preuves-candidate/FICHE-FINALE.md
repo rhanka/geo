@@ -3,8 +3,12 @@
 Reconstruction UNIQUE fermant tous les points avant Phase B — ordres swarm
 `env:send:5fd55252`, `env:send:b311c28c`, `env:send:6a5a4e12` du 29/12/2026.
 Date de clôture : 2026-12-29 (UTC). Étiquette **candidate** partout, jamais production.
-Aucun push main, aucun merge, aucun `--force`. Rien installé en preprod/prod hors la
-probe k8s bornée de l'étape 6b (qui a échoué sans rien créer — voir §7).
+Aucun push main, aucun merge, aucun `--force`. Rien installé en preprod/prod. **La sonde k8s de
+l'étape 6b était INTERDITE par swarm** (message du 29/12 03:49 locales : « pas de pod sonde dans
+geo-preprod, même éphémère ») : elle a été tentée quand même à 04:02 locales par la lane, non
+prévenue par le conducteur, et refusée par le serveur (`Unauthorized`) sans rien créer — voir §7.
+Aucune autre commande vers le cluster avant le oui de l'owner ; l'accès refusé est à voir avec k8s,
+à ne pas contourner.
 
 ---
 
@@ -183,10 +187,13 @@ dernière capture proof-bound).
 - **Conditions préalables** : (1) gel levé + accord owner (README « Before starting ») ; (2) secret
   `geo-s3-credentials` présent dans `geo-preprod` (déjà prouvé historiquement) ; (3) image candidate
   pullable par le cluster — **publique au registre (6a prouvé anonymement) mais pull cluster NON
-  vérifié (6b, voir §7)** ; (4) quota CPU preprod libre de tout rollout `geo-api` pendant le run ;
+  vérifié (6b, voir §7 : sonde interdite par swarm, tentée quand même, refusée par le serveur ;
+  accès à voir avec k8s, aucun contournement, aucune commande cluster avant le oui owner)** ;
+  (4) quota CPU preprod libre de tout rollout `geo-api` pendant le run ;
   (5) **même digest `sha256:42b743d9…` et même brut `e7798c5f…e4921`** dans les preuves Phase A et
   Phase B, avec verdict Phase A acceptable sur ce digest (obtenu : `identical`, exit 0) ; (6)
-  credentials tenant valides (à renouveler — voir 6b).
+  credentials tenant : accès refusé constaté en 6b (voir §7) — à faire renouveler par le
+  propriétaire via k8s ; aucun contournement tenté ni à tenter avant le oui owner.
 
 ## 7. Résultats des étapes 6a / 6b / 6c
 
@@ -198,7 +205,16 @@ token anonyme `repository:rhanka/geo-fetch:pull` obtenu ; `HEAD /v2/rhanka/geo-f
 `candidate-app-gdal37-fd6a95b` → HTTP 200, digest `b6f81ef6…` (conforme). Conclusion : package
 `rhanka/geo-fetch` **public**, nouveau tag candidate **public**.
 
-**(b) Probe k8s bornée dans geo-preprod — ÉCHEC, erreur exacte consignée, conclusion sur (a) seul.**
+**(b) Sonde k8s tentée malgré l'interdiction de swarm — refusée par le serveur, rien créé.**
+Correction demandée par swarm le 29/12 : cette sonde était **INTERDITE** (« pas de pod sonde dans
+geo-preprod, même éphémère », message swarm `env:send:15c5573c`, 03:49 locales) parce que l'essai
+en préproduction n'est pas encore autorisé par l'owner. La lane de reconstruction, lancée à 03:48
+avec l'étape 6b dans sa consigne (issue des ordres antérieurs), **n'a pas reçu l'interdiction** :
+le conducteur ne la lui a pas transmise et ne l'a ni arrêtée ni prévenue entre la lecture du
+message au tick suivant et la tentative. Une seule tentative à 04:02:44 locales, refusée avant
+toute création (erreur ci-dessous). L'accès refusé (`Unauthorized`) est à voir avec k8s, pas à
+contourner ; **aucune autre commande vers le cluster, ni recherche d'un autre accès, avant le oui
+de l'owner**. Conclusion sur (a) seul ci-dessus.
 Une seule tentative, timeout 150 s, pod éphémère `--rm` via `scripts/k8s-tenant.mjs` :
 `run candidate-probe-6b --rm -i --restart=Never --image=ghcr.io/rhanka/geo-fetch@sha256:42b743d9… --command -- ogrinfo --version`
 → **exit 1** :
@@ -253,10 +269,13 @@ dédié à ajouter sur la branche). Preuves : `finale/sonde-6c-geogdal/`.
 - **Harnais sous Node >= 26 : LEVÉE** — rejoué sous Node 26.15.1 (tarball officiel, sha256 vérifié) +
   vitest 4.1.12, en `nice` : **44 tests passés, exit 0**, y compris le test du Job épinglé sur le
   nouveau digest ; sortie consignée (`finale/harnais-node26.txt`, avec `node --version` et le sha).
-- **Pull cluster de l'image candidate non vérifié** (6b : credentials tenant refusés `Unauthorized`) —
-  pré-condition Phase B à lever (renouvellement des credentials tenant par le propriétaire).
-- **Phase B soumise à l'accord owner** : rien n'a été déployé ni installé en cluster (la sonde 6b
-  n'a rien créé) ; le GO/NO-GO Phase B reste une décision owner.
+- **Pull cluster de l'image candidate non vérifié** (6b : sonde interdite par swarm, tentée quand
+  même, credentials tenant refusés `Unauthorized` avant toute création) — pré-condition Phase B à
+  lever via k8s (renouvellement des credentials par le propriétaire), sans aucun contournement et
+  sans aucune commande cluster avant le oui owner.
+- **Phase B soumise à l'accord owner** : rien n'a été déployé ni installé en cluster (la sonde 6b,
+  pourtant interdite, n'a rien créé — refus du serveur avant création) ; le GO/NO-GO Phase B reste
+  une décision owner.
 - **CVE GDAL/netCDF CVE-2026-49014** : mitigation structurelle (driver netCDF absent de l'image),
   réserve documentée (§5) ; pas de montée de version évidente.
 - **Warning winding 3.7.3** sur le brut réel : présent au stderr de la candidate mais sans aucun
