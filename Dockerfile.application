@@ -1,0 +1,232 @@
+# syntax=docker/dockerfile:1
+#
+# IMAGE CANDIDATE APPLICATIVE GDAL 3.7.3 — v2 (ordres swarm env:send:5fd55252 /
+# env:send:b311c28c / env:send:6a5a4e12 du 29/12) : reconstruction UNIQUE fermant
+# tous les points avant Phase B.
+#
+# Derive de la v1 commitee fd6a95b90 (elle-meme derivee du Dockerfile racine
+# geo-api, la recette du temoin ghcr.io/rhanka/geo-api@sha256:8e572cb5… :
+# User=1000, entrypoint docker-entrypoint.sh, GDAL via base osgeo). Meme
+# structure de copies, meme symlink `geo`, meme entrypoint, meme USER 1000,
+# meme EXPOSE 8787, memes labels candidate ; changent uniquement :
+#   1. Node 26 LTS (v26.15.1 « Lithium », 2026-12-17) remplace Node 22 — le depot
+#      declare engines.node >=26 (package.json) et le README du harnais exige
+#      Node >=26 pour les tests avant un GO ;
+#   2. stage runtime SANS npm ni corepack : l'arbre npm embarque du tarball
+#      (/usr/local/lib/node_modules/npm) et les liens npm/npx/corepack du PATH
+#      sont supprimes apres l'install Node, avec verification que node seul
+#      fonctionne. Les 36 lignes node-pkg du scan v1 (34 HIGH + 2 CRITICAL)
+#      venaient toutes de cet arbre embarque (0 ligne dans app/node_modules) :
+#      cette suppression doit les retirer. npm reste present dans le stage build
+#      (npm ci / build / prune --omit=dev inchanges) ;
+#   3. paquets apt figes au mieux : sources reecrites sur le snapshot Ubuntu
+#      date snapshot.ubuntu.com/ubuntu/20261228T000000Z (poches jammy,
+#      jammy-updates, jammy-security, jammy-backports — joignabilite testee au
+#      build, repli sur les miroirs vivants + dist-upgrade comme v1 si le
+#      snapshot est injoignable depuis le runner). Dans TOUS les cas
+#      l'inventaire exact dpkg-query est imprime dans le log de build et
+#      extrait en artifact CI (step « Inventaire des paquets »).
+#   4. libatomic1 installe dans LES DEUX stages : le binaire Node 26 exige
+#      libatomic.so.1, absent de la base osgeo/gdal (constate au test local
+#      du 29/12 : « error while loading shared libraries: libatomic.so.1 » ;
+#      apres installation depuis le snapshot, ldd ne signale plus aucune
+#      bibliotheque manquante et node v26.15.1 demarre).
+#
+# Base EPINGLEE PAR DIGEST (index), inchangee et re-verifiee le 29/12 :
+#   sha256:1601823dca86e78b7abe39049166649625760dcbda5fe27406dbace2929df458
+# (manifeste amd64 du meme releve :
+# sha256:9ed2af8603a0796b2430c66e6d2ae953e3ac9ed2f800df379d0846cd12185ff5).
+# Ubuntu 22.04, glibc 2.35. Le workflow candidate-app-build.yml refuse le build
+# si l'index a derive.
+#
+# Node 26 LTS installe dans LES DEUX stages depuis le tarball officiel
+# nodejs.org, verifie contre SHASUMS256.txt telecharge ET contre le sha256
+# epingle ci-dessous (meme version dans les deux stages, compatibilite glibc
+# identique). Ce que la fiche consigne comme fige / non fige :
+#   - FIGE : la base (digest d'index), Node (sha256 du tarball), le snapshot apt
+#     SI le build log porte « SNAPSHOT JOIGNABLE » (sinon miroirs vivants).
+#   - NON FIGE : le snapshot apt en cas de repli (versions du jour du build) ;
+#     dans ce cas l'inventaire dpkg-query consigne fait foi.
+#
+# Labels CANDIDATE UNIQUEMENT (title / version ci-dessous). Aucun label de
+# production n'est pose ; les labels OSGeo heritage de la base (source,
+# revision=v3.7.3RC1) le sont par construction du FROM, pas copies. Le tag
+# pousse par candidate-app-build.yml est toujours `candidate-app-gdal37-<shortsha>`
+# — jamais l'etiquette de production. Rien dans cette image ne doit etre deploye
+# en preproduction ou en production hors la probe k8s lecture seule bornee de
+# l'etape 6 des ordres du 29/12 : elle ne sert qu'au rejeu Phase A sur poste
+# (deploy/constraints/README.md, sections A1-A7) et a la Phase B dry-serve.
+#
+# deploy/docker-entrypoint.sh est ajoute sur cette branche (verbatim de
+# feat/cadre-acquisition, octet-identique a l'entrypoint de l'image temoin).
+#
+# Build context = la racine du monorepo.
+#
+#   docker build -f Dockerfile.application -t ghcr.io/rhanka/geo-fetch:candidate-app-gdal37-dev .
+
+ARG NODE_VERSION=26.15.1
+# sha256 du tarball officiel node-v26.15.1-linux-x64.tar.gz (nodejs.org SHASUMS256.txt,
+# releve du 29/12/2026).
+ARG NODE_TARBALL_SHA256=1866b4e5a0116e006cdffd40c32980429760613406df18fa5e8900efd0a662cd
+# Date du snapshot Ubuntu épingle (snapshot.ubuntu.com, format YYYYMMDDTHHMMSSZ).
+# Contenu jammy-security de ce snapshot date du 27/12/2026 (Release verifie le 29/12).
+ARG UBUNTU_SNAPSHOT=20261228T000000Z
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Stage 1 — build : workspace complet installe et compile vers dist/.
+# npm y reste necessaire (npm ci, npm run build, npm prune --omit=dev).
+# ─────────────────────────────────────────────────────────────────────────────
+FROM ghcr.io/osgeo/gdal:ubuntu-small-3.7.3@sha256:1601823dca86e78b7abe39049166649625760dcbda5fe27406dbace2929df458 AS build
+ARG NODE_VERSION
+ARG NODE_TARBALL_SHA256
+ARG UBUNTU_SNAPSHOT
+WORKDIR /app
+
+# libatomic1 : requis par le binaire Node 26 (libatomic.so.1, absent de la
+# base — constate au test local du 29/12). Sources sur le meme snapshot
+# epingle que le stage runtime quand il est joignable depuis le runner.
+RUN set -eux; \
+    SNAP="https://snapshot.ubuntu.com/ubuntu/${UBUNTU_SNAPSHOT}"; \
+    if curl -fsS --max-time 20 -o /dev/null "$SNAP/dists/jammy/Release"; then \
+      echo "### SNAPSHOT JOIGNABLE (build) : $SNAP — sources figees"; \
+      sed -i -e "s|http://archive.ubuntu.com/ubuntu/|$SNAP/|g" \
+             -e "s|http://security.ubuntu.com/ubuntu/|$SNAP/|g" /etc/apt/sources.list; \
+    else \
+      echo "### SNAPSHOT INJOIGNABLE (build) : $SNAP — repli miroirs vivants (NON fige)"; \
+    fi; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends libatomic1; \
+    rm -rf /var/lib/apt/lists/*
+
+# Node 26 LTS depuis le tarball officiel nodejs.org, verifie contre
+# SHASUMS256.txt (telecharge au build) ET contre le sha256 epingle ci-dessus.
+RUN set -eux; \
+    cd /tmp; \
+    curl -fsSLO "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.gz"; \
+    curl -fsSLO "https://nodejs.org/dist/v${NODE_VERSION}/SHASUMS256.txt"; \
+    grep " node-v${NODE_VERSION}-linux-x64.tar.gz\$" SHASUMS256.txt | sha256sum -c -; \
+    echo "${NODE_TARBALL_SHA256}  node-v${NODE_VERSION}-linux-x64.tar.gz" | sha256sum -c -; \
+    tar -xzf "node-v${NODE_VERSION}-linux-x64.tar.gz" -C /usr/local --strip-components=1; \
+    rm -f "node-v${NODE_VERSION}-linux-x64.tar.gz" SHASUMS256.txt; \
+    node --version; \
+    npm --version
+
+# Copie du monorepo entier (le .dockerignore elague node_modules, caches,
+# donnees brutes, artefacts de build, etc.) puis installation contre le
+# lockfile committe.
+COPY . .
+RUN npm ci
+
+# Compile tous les packages du workspace vers leurs sorties dist/ (l'ordre
+# topologique est gere par scripts/run-workspaces.mjs).
+RUN npm run build
+
+# Arbre de dependances production seul, a copier dans le stage runtime.
+RUN npm prune --omit=dev
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Stage 2 — runtime : base GDAL 3.7.3 + Node 26 SANS npm/corepack + dist/ de
+# production seul.
+# ─────────────────────────────────────────────────────────────────────────────
+FROM ghcr.io/osgeo/gdal:ubuntu-small-3.7.3@sha256:1601823dca86e78b7abe39049166649625760dcbda5fe27406dbace2929df458 AS runtime
+ARG NODE_VERSION
+ARG NODE_TARBALL_SHA256
+ARG UBUNTU_SNAPSHOT
+WORKDIR /app
+
+ENV NODE_ENV=production \
+    PORT=8787 \
+    GEO_DATA_DIR=/data/normalized
+
+# Labels candidate uniquement — aucun label de production.
+LABEL org.opencontainers.image.title="geo-fetch-application-candidate-gdal-3.7.3" \
+      org.opencontainers.image.version="candidate-app-gdal37"
+
+# Paquets apt figes au mieux : si le snapshot Ubuntu epingle est joignable
+# depuis le runner, les sources (archive + security, toutes poches jammy)
+# sont reecrites sur ce snapshot — le dist-upgrade est alors reproduit a
+# l'identique tant que le snapshot sert cette date. Sinon repli sur les
+# miroirs vivants + dist-upgrade comme v1 (non fige ; l'inventaire
+# dpkg-query ci-dessous fait foi dans les preuves). ca-certificates est deja
+# present dans la base (verifie) : le https du snapshot est utilisable
+# des l'apt-get update. libatomic1 est requis par le binaire Node 26
+# (libatomic.so.1 absent de la base, constate au test local du 29/12).
+RUN set -eux; \
+    SNAP="https://snapshot.ubuntu.com/ubuntu/${UBUNTU_SNAPSHOT}"; \
+    if curl -fsS --max-time 20 -o /dev/null "$SNAP/dists/jammy/Release" \
+       && curl -fsS --max-time 20 -o /dev/null "$SNAP/dists/jammy-updates/Release" \
+       && curl -fsS --max-time 20 -o /dev/null "$SNAP/dists/jammy-security/Release"; then \
+      echo "### SNAPSHOT JOIGNABLE : $SNAP — sources figees sur ce snapshot"; \
+      sed -i -e "s|http://archive.ubuntu.com/ubuntu/|$SNAP/|g" \
+             -e "s|http://security.ubuntu.com/ubuntu/|$SNAP/|g" /etc/apt/sources.list; \
+    else \
+      echo "### SNAPSHOT INJOIGNABLE : $SNAP — repli miroirs vivants (NON fige)"; \
+    fi; \
+    grep -E '^deb ' /etc/apt/sources.list; \
+    apt-get update; \
+    apt-get dist-upgrade -y; \
+    apt-get install -y --no-install-recommends ca-certificates libatomic1; \
+    rm -rf /var/lib/apt/lists/*; \
+    echo "### INVENTAIRE DES PAQUETS INSTALLES (dpkg-query) — fait foi dans les preuves"; \
+    dpkg-query -W -f='${Package}\t${Version}\n' | sort
+
+# Meme installation Node que le stage build (meme version, meme double
+# verification sha256) — compatibilite glibc identique dans les deux stages.
+RUN set -eux; \
+    cd /tmp; \
+    curl -fsSLO "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.gz"; \
+    curl -fsSLO "https://nodejs.org/dist/v${NODE_VERSION}/SHASUMS256.txt"; \
+    grep " node-v${NODE_VERSION}-linux-x64.tar.gz\$" SHASUMS256.txt | sha256sum -c -; \
+    echo "${NODE_TARBALL_SHA256}  node-v${NODE_VERSION}-linux-x64.tar.gz" | sha256sum -c -; \
+    tar -xzf "node-v${NODE_VERSION}-linux-x64.tar.gz" -C /usr/local --strip-components=1; \
+    rm -f "node-v${NODE_VERSION}-linux-x64.tar.gz" SHASUMS256.txt; \
+    node --version
+
+# Runtime SANS npm ni corepack : suppression de l'arbre npm embarque du
+# tarball et des liens npm/npx/corepack du PATH, puis verification que node
+# seul fonctionne et que les trois commandes sont absentes. Les 36 lignes
+# node-pkg du scan v1 venaient de cet arbre (0 ligne dans app/node_modules,
+# prune prod inchange cote build) : cette suppression doit les retirer.
+RUN set -eux; \
+    rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack; \
+    rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack; \
+    node --version; \
+    node -e 'console.log("node seul ok:", process.version)'; \
+    if command -v npm >/dev/null 2>&1; then echo "ERREUR: npm encore present"; exit 1; fi; \
+    if command -v npx >/dev/null 2>&1; then echo "ERREUR: npx encore present"; exit 1; fi; \
+    if command -v corepack >/dev/null 2>&1; then echo "ERREUR: corepack encore present"; exit 1; fi; \
+    echo "npm/npx/corepack absents du runtime : ok"; \
+    ls /usr/local/bin
+
+# Copies identiques au Dockerfile racine geo-api : node_modules prune prod,
+# package.json, scripts et packages du stage build. Copier l'arbre entier
+# (moins les dev deps, elagues ci-dessus) garde les symlinks de workspace sous
+# node_modules/@sentropic/* intacts pour que le CLI `geo` resolve geo-core et
+# les libs sources de continent a l'execution.
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/package.json ./package.json
+COPY --from=build /app/scripts ./scripts
+COPY --from=build /app/packages ./packages
+
+# Symlink `geo` sur PATH, identique au Dockerfile racine (Job fetch/licenses).
+RUN ln -sf /app/packages/geo/dist/cli/cli.js /usr/local/bin/geo \
+ && chmod +x /app/packages/geo/dist/cli/cli.js
+
+# Entrypoint identique au Dockerfile racine : server.js lit un chemin resolu
+# relativement a sa propre localisation (/app/data/normalized) ; le pont
+# symlinke ce chemin fixe vers $GEO_DATA_DIR (defaut /data/normalized, le PVC
+# monte), pour que le CMD documente continue de fonctionner tandis que
+# l'emplacement des donnees reste pilote par l'environnement.
+COPY deploy/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+
+# Utilisateur non-root par UID numerique, comme le Dockerfile racine et le
+# temoin, pour que Kubernetes runAsNonRoot puisse verifier l'utilisateur.
+USER 1000
+
+EXPOSE 8787
+
+ENTRYPOINT ["docker-entrypoint.sh"]
+# Role par defaut : le serveur geo-api. Les Jobs surchargent la commande
+# (ex. node packages/geo/dist/constraints/cptaq-runner.js …).
+CMD ["node", "packages/geo/dist/api/server.js"]
