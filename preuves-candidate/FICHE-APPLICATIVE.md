@@ -96,7 +96,10 @@ log `replay-app.log` (2026-12-29T08:20:14Z → 08:21:06Z), harnais de comparaiso
 - **Warning winding de 3.7.3** : le stderr new porte
   `Warning 1: /vsizip//in/archive.zip/zone_agricole_s.shp contains polygon(s) with rings with invalid winding order. Autocorrecting them, but that shapefile should be corrected using ogr2ogr for example.`
   ; stderr old vide. **Ce warning n'a produit aucun écart de lecture sur ce brut** (lectures
-  byte-identiques + 0 feature en écart).
+  byte-identiques + 0 feature en écart). L'analyse archivée du brut (`shp-brut-trigger.json`)
+  identifie **17 features** déclenchant l'heuristique winding de 3.7.3 (FID 23, 68, 71, 120, 121,
+  218, 281, 321, 335, 350, 357, 365, 369, 371, 375, 380, 1437) ; le calcul inverse
+  (`trigger-features.txt`, réplique approximée annonçant 0) est **remplacé** par cette analyse.
 - **Liste des écarts vide** : `ecarts-lecture-a7.json` → `features_en_ecart: 0`, `ecarts: []`.
 - Note de format consignée des deux côtés : tentative `-ro -al -json` — 3.6.2 : `FAILURE: Unknown option
   name '-json'` (exit 1) ; 3.7.3 : exit 0, sortie JSON disponible. Documente la disponibilité de la
@@ -162,7 +165,7 @@ consignée (brouillon `scan-trivy-atteignabilite.md`, finalisé ici).
 | 34 | tar (7.5.11) | CVE-2026-140250 | HIGH | fixed | 8.0.0 | **NON** | Accès fichier non autorisé via symlinks chaînés : npm seulement. |
 | 35 | tar (7.5.11) | CVE-2026-59874 | HIGH | fixed | 7.5.18 | **NON** | En-tête tar malformé : npm seulement. |
 | 36 | tar (7.5.11) | CVE-2026-73566 | HIGH | fixed | 7.5.21 | **NON** | DoS long-path : npm seulement. |
-| 37 | GDAL (3.7.3) | CVE-2026-49014 | HIGH | fixed | 3.13.1 | **NON** | `scanForGeometryContainers` (`frmts/netcdf/netcdfsg.cpp`) ne s'exécute que par le **driver netCDF** à l'ouverture d'un `.nc` ; le chemin CPTAQ lit des SHP (driver ESRI Shapefile) dans des `.zip` via `/vsizip/` — aucun netCDF dans ce chemin. |
+| 37 | GDAL (3.7.3) | CVE-2026-49014 | HIGH | fixed | 3.13.1 | **NON** | `scanForGeometryContainers` (`frmts/netcdf/netcdfsg.cpp`) ne s'exécute que via le **driver netCDF** ; aucun paquet `libnetcdf` n'apparaît dans l'inventaire trivy ni dans les installations de la base — le driver netCDF est donc très probablement absent de l'image (à confirmer par `ogrinfo --formats`, non exécuté ici). Le runner n'impose pas de driver (`-if` absent) : GDAL choisit selon le contenu, donc « on ne lit que des SHP » décrit l'entrée attendue, pas une barrière. L'utilisateur non-root limite l'impact sans rendre la faille inatteignable. |
 
 Chemins (PkgPath trivy) : les 36 lignes node-pkg sont sous `usr/local/lib/node_modules/npm/node_modules/` ;
 la ligne python-pkg sous `usr/lib/python3/dist-packages/GDAL-3.7.3.egg-info/PKG-INFO` (la CVE vise le code
@@ -175,10 +178,14 @@ C++ de libgdal, driver netCDF, détectée via les métadonnées Python).
   fixed-size stack buffer without validating the attribute length. The attacker embeds the exploit as an
   oversized geometry attribute in a crafted NetCDF file … in frmts/netcdf/netcdfsg.cpp » ; corrigée en
   **3.13.1** seulement.
-- **Driver netCDF hors chemin de lecture SHP** : la fonction vulnérable ne s'exécute que lorsque le
-  driver netCDF ouvre un fichier `.nc` ; le traitement CPTAQ n'ouvre que des Shapefiles (driver ESRI
-  Shapefile) dans des archives zip via `/vsizip/`. Aucun netCDF (ni TIFF) n'est ouvert dans ce chemin →
-  **risque nul sur des SHP CPTAQ par construction**.
+- **Driver netCDF très probablement absent** : la fonction vulnérable ne s'exécute que lorsque le
+  driver netCDF ouvre un fichier `.nc` ; aucun paquet `libnetcdf` n'apparaît dans l'inventaire trivy
+  ni dans les installations de la base OSGeo, donc ce driver est très probablement absent de l'image
+  (à confirmer par `ogrinfo --formats`, non exécuté ici). Le runner appelle `ogrinfo`/`ogr2ogr`
+  sans restreindre le driver (pas de `-if`) : GDAL choisit selon le contenu de l'archive ; « on ne
+  lit que des SHP » décrit l'entrée attendue (driver ESRI via `/vsizip/`), pas une barrière. La
+  conclusion « non atteignable dans ce traitement » tient par l'absence probable du driver, pas
+  par construction ; `USER 1000` limite l'impact sans rendre la faille inatteignable.
 - **Pas de montée de version évidente** : corrigée seulement en 3.13.1, et la lignée 3.13 est celle qui a
   échoué en Phase A historiquement (3.13.4, NO-GO consigné dans `deploy/constraints/README.md`). La
   mitigation est donc **structurelle** (driver jamais invoqué), pas une montée de version.
@@ -187,13 +194,15 @@ C++ de libgdal, driver netCDF, détectée via les métadonnées Python).
 
 ### Conclusion bornée (décision swarm du 29/12 consignée)
 
-**Acceptable pour l'essai en préproduction, pas pour la production.** Motifs : (1) 0 CVE ubuntu après
-`dist-upgrade` du stage runtime ; (2) les 36 CVE Node sont dans l'arbre npm embarqué du tarball officiel
-Node 22.23.2 — selon l'analyse archivée, présent à l'identique dans l'image témoin (node v22.23.2,
-`tar` 7.5.11 des deux côtés, vérifié par exécution dans la lane précédente), donc **non introduites par la
-candidate**, et non atteignables par le runner (npm jamais invoqué ; plusieurs CVE Windows-only ;
-USER 1000 non-root) ; (3) la CVE GDAL/netCDF n'est pas atteignable sur des SHP (driver netCDF jamais
-invoqué dans ce chemin). Pour la production il faudrait au minimum traiter l'arbre npm embarqué (image
+**Acceptable pour l'essai en préproduction, pas pour la production.** Motifs : (1) **0 CVE ubuntu
+HIGH/CRITICAL** après `dist-upgrade` du stage runtime (le scan est filtré HIGH/CRITICAL ; les
+sévérités MEDIUM et LOW sont `unknown`) ; (2) les 36 CVE Node sont dans l'arbre npm embarqué du
+tarball officiel Node 22.23.2 — l'analyse archivée le dit présent à l'identique dans l'image témoin,
+mais **aucune sortie d'exécution du témoin n'a été retrouvée dans les fichiers consultés par la
+relecture : identité `unverified`**, donc « non introduites par la candidate » reste à prouver de ce
+côté ; elles sont non atteignables par le runner (npm jamais invoqué ; plusieurs CVE Windows-only ;
+USER 1000 non-root) ; (3) la CVE GDAL/netCDF n'est pas atteignable sur des SHP faute de driver
+netCDF dans l'image (voir ci-dessus, `unverified` par `ogrinfo --formats` non exécuté). Pour la production il faudrait au minimum traiter l'arbre npm embarqué (image
 Node sans npm, ou npm à jour) et une décision owner explicite sur la CVE GDAL — d'où « pas pour la
 production » en l'état.
 
@@ -207,6 +216,18 @@ production » en l'état.
   commité sur `feat/gdal-sondage`. Les gros fichiers (`archive.zip`, `out.geojson`, `read-pure.txt`,
   `skip-*.txt`, `trigger-*.json`) ne sont pas commités (données privées / volumineux) ; `archive.zip`
   est re-téléchargeable, son sha256 est consigné au A2.
+- **Même digest en A et en B** : la Phase B doit employer exactement le digest
+  `sha256:b6f81ef6…d3ea98` avec le même brut (`e7798c5f…e4921`) que cette Phase A. Ni le tag ni une
+  reconstruction ne suffisent — le `dist-upgrade` du build n'est pas épinglé, une reconstruction du
+  même commit peut donner un autre digest, et tout autre digest impose de refaire la Phase A.
+  Le `dryserve.yaml` archivé du rejeu épingle encore le témoin des deux côtés : il ne prépare pas
+  une Phase B de la candidate (à adapter : candidate dans `nouvelle` + test du Job).
+- **Preuves hors poste et critères GO non encore committés** (relecture, avant Phase B) : les lectures
+  pures, GeoJSON, logs et scripts A7 restent locaux et l'artefact trivy expire le 2027-01-05, alors
+  que le GO exige des preuves hors poste ; l'exigence « même digest et même brut en A et B » n'existe
+  que dans des modifications non commitées du worktree `phase-a-fix` (le commit de base `e7412c92c`
+  n'est sur aucune branche distante connue localement). Le rejeu compare a tourné sous Node 22.22.1 :
+  l'exigence « tests du harnais sous Node ≥ 26 avant un GO » n'est pas satisfaite par ce rejeu.
 - **Phase B soumise à l'accord owner** : rien n'est déployé ; le GO/NO-GO Phase B reste une décision owner.
 - **Image applicative candidate, pas production** : tag `candidate-app-gdal37-fd6a95b` uniquement,
   jamais d'étiquette de production ; le workflow `candidate-app-build` ne déploie rien en préproduction
