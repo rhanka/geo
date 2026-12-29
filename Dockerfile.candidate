@@ -1,0 +1,18 @@
+# syntax=docker/dockerfile:1
+#
+# Image CANDIDATE GDAL 3.7.3 — rejeu Phase A (ordres swarm du 29/12).
+#
+# Base seule : ogrinfo/ogr2ogr sont deja presents dans
+# ghcr.io/osgeo/gdal:ubuntu-small-3.7.3 (verifie par le sondage gdal-sondage.yml,
+# run 52473001766 : « GDAL 3.7.3, released 2023/10/30 »). Rien n'est installe,
+# rien n'est copie depuis le contexte : l'image ne contient que la base + labels.
+#
+# Labels CANDIDATE UNIQUEMENT. Aucun label de production n'est copie : le titre
+# et la version portent la mention « candidate », et le tag pousse par
+# candidate-build.yml est toujours `candidate-gdal37-<shortsha>` — jamais
+# l'etiquette de production. Rien dans cette image ne doit etre deploye en
+# preproduction ou en production : elle ne sert qu'au rejeu Phase A sur poste.
+FROM ghcr.io/osgeo/gdal:ubuntu-small-3.7.3
+
+LABEL org.opencontainers.image.title="geo-fetch-candidate-gdal-3.7.3" \
+      org.opencontainers.image.version="candidate-gdal37"

@@ -1,0 +1,160 @@
+# Image CANDIDATE GDAL 3.7.3 — build CI borne (ordres swarm du 29/12).
+#
+# Construit Dockerfile.candidate (base ghcr.io/osgeo/gdal:ubuntu-small-3.7.3
+# seule, labels candidate uniquement) et pousse
+# ghcr.io/rhanka/geo-fetch:candidate-gdal37-<shortsha>. Jamais l'etiquette de
+# production : le tag porte toujours « candidate ». Rien n'est deploye en
+# preproduction ni en production depuis ce workflow ; l'image ne sert qu'au
+# rejeu Phase A sur poste (deploy/constraints/README.md, sections A1-A7).
+#
+# Declencheur : push sur feat/gdal-sondage UNIQUEMENT si Dockerfile.candidate
+# ou ce workflow changent. Le workflow disparait avec la branche.
+name: candidate-build
+
+on:
+  push:
+    branches: [feat/gdal-sondage]
+    paths:
+      - Dockerfile.candidate
+      - .github/workflows/candidate-build.yml
+
+permissions:
+  contents: read
+
+# Une seule execution a la fois ; une relance ne tue pas un build en cours.
+concurrency:
+  group: candidate-build
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    name: candidate-gdal37
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+      image: ${{ steps.tags.outputs.image }}
+      tag: ${{ steps.tags.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute candidate image tag
+        id: tags
+        run: |
+          set -euo pipefail
+          short="$(git rev-parse --short HEAD)"
+          echo "short=${short}" >> "$GITHUB_OUTPUT"
+          echo "tag=candidate-gdal37-${short}" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/rhanka/geo-fetch:candidate-gdal37-${short}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push candidate image
+        id: build
+        uses: docker/build-push-action@v6
+        env:
+          # Build record (.dockerbuild) is never consumed: keep it 1 day, not 90.
+          DOCKER_BUILD_RECORD_RETENTION_DAYS: 1
+        with:
+          context: .
+          file: ./Dockerfile.candidate
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.tags.outputs.image }}
+          provenance: true
+          sbom: true
+
+      - name: Report immutable digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          IMAGE: ${{ steps.tags.outputs.image }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### Image candidate GDAL 3.7.3"
+            echo
+            echo "- Tag : \`${IMAGE}\`"
+            echo "- Digest : \`${DIGEST}\`"
+            echo "- Reference immutable : \`${IMAGE}@${DIGEST}\`"
+            echo "- Labels : org.opencontainers.image.title=geo-fetch-candidate-gdal-3.7.3, org.opencontainers.image.version=candidate-gdal37 (candidate uniquement)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Scan de failles de l'image construite (trivy). INFORMATIF UNIQUEMENT :
+      # exit-code "0" et continue-on-error — le scan ne fait JAMAIS echouer le
+      # job. Motivation ecrite (exigence swarm du 29/12) : a ce stade candidate,
+      # le rapport alimente la fiche owner qui decide du GO/NO-GO ; un echec
+      # d'infrastructure du scan (DB trivy, reseau) ne doit pas bloquer la
+      # construction de l'image candidate, et l'acceptation des failles
+      # reste une decision owner, pas un criterio de pipeline. Les severites
+      # HIGH et CRITICAL sont listees dans le rapport texte (resume + artifact).
+      - name: Scan trivy — rapport texte HIGH/CRITICAL (informatif)
+        id: scan-text
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ghcr.io/rhanka/geo-fetch@${{ steps.build.outputs.digest }}
+          format: table
+          severity: HIGH,CRITICAL
+          exit-code: "0"
+          output: trivy-report.txt
+
+      - name: Scan trivy — JSON pour les comptes par severite (informatif)
+        id: scan-json
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ghcr.io/rhanka/geo-fetch@${{ steps.build.outputs.digest }}
+          format: json
+          severity: HIGH,CRITICAL
+          exit-code: "0"
+          output: trivy-report.json
+
+      - name: Resume du scan (texte + comptes par severite)
+        if: always()
+        run: |
+          set -uo pipefail
+          {
+            echo "### Scan de failles trivy (HIGH/CRITICAL) — informatif, ne conditionne pas le job"
+            echo
+            if [ -f trivy-report.txt ]; then
+              size=$(stat -c%s trivy-report.txt)
+              if [ "$size" -gt 900000 ]; then
+                echo "(rapport tronque dans ce resume ; version complete dans l'artifact)"
+                head -c 900000 trivy-report.txt
+              else
+                cat trivy-report.txt
+              fi
+            else
+              echo "Rapport texte indisponible (etape de scan non aboutie)."
+            fi
+            echo
+            echo "Comptes par severite :"
+            if [ -f trivy-report.json ]; then
+              counts=$(jq -r '[.Results[]?.Vulnerabilities[]? | .Severity] | group_by(.) | map("\(.[0]): \(length)") | join(", ")' trivy-report.json)
+              echo "- ${counts:-aucune vulnerabilite HIGH/CRITICAL}"
+            else
+              echo "- JSON indisponible"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload du rapport de scan
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-candidate-gdal37-${{ steps.tags.outputs.short }}
+          path: |
+            trivy-report.txt
+            trivy-report.json
+          if-no-files-found: warn
