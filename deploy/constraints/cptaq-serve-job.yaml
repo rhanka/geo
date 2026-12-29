@@ -1,5 +1,5 @@
 # §9 stage-2 SERVE (light-gate). Runs the ratified cptaq-runner (#302 + #303 fast-follow) in the
-# geo-api root image (gdal-bin). Light-gate = the runner's constructive guards (assertCptaqPreprodBucket +
+# geo-fetch candidate image (OSGeo ubuntu-small-3.7.3, GDAL 3.7.3, Node 26.15.1). Light-gate = the runner's constructive guards (assertCptaqPreprodBucket +
 # CAS-proof-bound-input + assertCptaqWritableKey + proof-v2 + no-PII); no design_sha/owner-go for
 # the preprod-serve. Rendered per run from stage-1 capture output by render-cptaq-serve.ts; the render
 # (name/label ≤63 bounds + placeholder substitution) is unit-tested in acquisition/src/lib/cptaq-serve-render.test.ts.
@@ -23,30 +23,29 @@ spec:
       restartPolicy: Never
       containers:
       - name: cptaq-serve
-        # geo-api ROOT image (gdal-bin, GDAL 3.6.2), built from main #311 merge
-        # abefa1e889d6120e9f2e3b6584f894c529c65ccf (geo-socle/cptaq-whitelist-constraint-ref) by CD Preprod
-        # run 33715003122 (BUILD+PUSH+deploy-preprod = success; this IS the live preprod geo-api).
-        # ≥#311 REQUIRED + VERIFIED (served identity): agricole-only filter (zonage == "Zone agricole"),
-        # full-1446 emprise (filter after emprise), constraint_ref = sha256(RAW geometry) ALONE, served
-        # {zonage,date_maj} + SPECIAL-DROP {id,mrc}. Still ≥#309 (GDAL `ogrinfo -ro -so` TEXT, no `-json`)
-        # + ≥#303 (`_snapshots/` + `.meta.json` CC-BY). Digest = the containerimage.digest from the CD build
-        # --metadata-file (i-infra; amd64-only single digest, no manifest-list), cross-checked by a k8s
-        # in-image DRY-SERVE on this digest (fix present: grep "Zone agricole"=2, whitelist
-        # ["zonage","date_maj"]; 4 agricole-only collections, 0 S3 writes, `_snapshots/` present, emprise
-        # full 1446) + geo-socle CD-run headSha = abefa1e8 (= the #311 merge commit).
-        # MEME image #311 (digest IDENTIQUE), mirroree SCW->GHCR (sortie Scaleway) — le package
-        # GHCR geo-api est public (pull anonyme).
-        image: ghcr.io/rhanka/geo-api@sha256:8e572cb5e16a04509738b71a2019d141958cd20ed2c704a7bb0bf3ff5e0bc827
-        # TODO(geo-fetch): this runner is the only remaining reason geo-api carries
-        # gdal-bin. Its target image is ghcr.io/rhanka/geo-fetch@sha256:<digest> (the
-        # hardened base/geo-gdal: no shell, nonroot 65532, WORKDIR /app, node on PATH at
-        # /usr/bin/node, ogr2ogr/ogrinfo on PATH) — NOT switched yet: that digest is not
-        # published, and this file pins probe-verified digests only. The argv below
-        # already stays valid there (same /app/packages/geo/dist layout, `node` resolves
-        # through PATH, `-ro -so` text output needs no GDAL option geo-gdal lacks); the
-        # move still owes a DRY-SERVE on the new digest because the base ships GDAL
-        # 3.13.3, not the 3.6.2 of the digest above, and the parses are text-based.
-        # Prod image prunes tsx → run compiled dist. WORKDIR=/app (probe-verified self-exec + Usage guard).
+        # Candidate image geo-fetch (GDAL 3.7.3, Node 26.15.1, npm/npx/corepack removed), built from
+        # Dockerfile.application v2 (feat/gdal-sondage@b187d975, CI run 52486023675, tag
+        # candidate-app-gdal37-b187d97, public GHCR pull verified) on pinned base
+        # ghcr.io/osgeo/gdal:ubuntu-small-3.7.3@sha256:1601823dca86e78b7abe39049166649625760dcbda5fe27406dbace2929df458
+        # (Ubuntu 22.04 apt snapshot 20261228T000000Z; Trivy: 0 CRITICAL, 1 HIGH GDAL netCDF CVE-2026-49014
+        # unreachable on CPTAQ SHP).
+        # Proven identical (dry_run: true) on the reference raw (e7798c5f…e4921) to the witness
+        # geo-api@sha256:8e572cb5e16a04509738b71a2019d141958cd20ed2c704a7bb0bf3ff5e0bc827 (live preprod
+        # geo-api ROOT image, gdal-bin GDAL 3.6.2, main #311 merge abefa1e889d6120e9f2e3b6584f894c529c65ccf,
+        # CD Preprod run 33715003122): local Phase A (A1-A7 + pure A7), cluster Phase B geo-preprod (2Gi),
+        # and final-settings trial (2Gi limit, heap 1536, peak 500Mi) on 29/12 + 32B write probe deleted.
+        # Local proofs: .evidence-phase-a/phase-a-candidate/FICHE-FINALE.md & .evidence-phase-a/phase-b/2026-12-29/.
+        # Served identity VERIFIED identical to the witness in dry-run (full --publish 28 objects not yet
+        # exercised): agricole-only filter (zonage == "Zone agricole"), full-1446 emprise (filter after
+        # emprise), constraint_ref = sha256(RAW geometry) ALONE, served {zonage,date_maj} + SPECIAL-DROP
+        # {id,mrc}. Still ≥#309 (GDAL `ogrinfo -ro -so` TEXT, no `-json`) + ≥#303 (`_snapshots/` + `.meta.json` CC-BY).
+        image: ghcr.io/rhanka/geo-fetch@sha256:42b743d970998a5620bd0ce24711c015efda1a5e774bff8af3ddc828344ea352
+        # Runtime specifics: OSGeo Ubuntu 22.04 base (shell/apt/Python present, npm/npx/corepack removed),
+        # nonroot USER 1000, WORKDIR /app, node at /usr/local/bin/node on PATH, ogr2ogr/ogrinfo on PATH.
+        # NOTE: NOT hardened base/geo-gdal (Wolfi, no shell, USER 65532, /usr/bin/node) — base/geo-gdal
+        # currently ships GDAL 3.13.4 which is NO-GO on the real raw; a future move to base/geo-gdal will
+        # require its own Phase A/B dry-serve once a compatible GDAL is pinned there.
+        # Runtime image prunes tsx → run compiled dist. WORKDIR=/app (probe-verified self-exec + Usage guard).
         command: ["node","packages/geo/dist/constraints/cptaq-runner.js"]
         args:
           # raw-cas-key + capture-manifest-key substituted from stage-1's proof-bound output by
