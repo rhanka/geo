@@ -32,7 +32,7 @@ spec:
       labels: { app.kubernetes.io/component: constraints-serve, geo.stage: s9-cptaq-dryserve, geo.run: "REPLACE_JOB_SLUG" }
     spec:
       restartPolicy: Never
-      # Both images set a numeric USER (1000, then 65532); fsGroup lets each of them write the shared /tmp.
+      # Both images set a numeric USER 1000 (witness and candidate alike); fsGroup lets each of them write the shared /tmp.
       securityContext: { runAsNonRoot: true, fsGroup: 65532, seccompProfile: { type: RuntimeDefault } }
       volumes: [ { name: tmp, emptyDir: { sizeLimit: 2Gi } } ]
       initContainers:
