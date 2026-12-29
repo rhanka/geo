@@ -1,0 +1,83 @@
+# Sondage GDAL borne — lecture verbatim ou reparation du lecteur sur un anneau
+# invalide temoin (sommet consecutif duplique exact + auto-intersection simple).
+#
+# Decenchement MANUEL uniquement (workflow_dispatch) : aucun push, aucune PR.
+# Matrice limitee a deux versions a la fois (ordre swarm : peu de versions,
+# remote prioritaire). Aucun build local : tout tourne sur le runner GitHub.
+#
+# Signal cherche : la comparaison compte les anneaux et les sommets du premier
+# polygone de la sortie GeoJSON et les compare au temoin source. Comptes
+# identiques = lecture verbatim (job vert). Tout ecart = reparation detectee
+# par le lecteur : l'etape de comparaison echoue avec le detail et le job est
+# rouge. C'est ce rouge qui est le resultat du sondage.
+name: gdal-sondage
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sondage:
+    name: sondage-gdal-${{ matrix.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      # Une version qui repare ne doit pas annuler la mesure de l'autre.
+      fail-fast: false
+      matrix:
+        version:
+          - '3.6.3'
+          - '3.7.3'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Pull de l image candidate
+        run: |
+          set -euo pipefail
+          docker pull ghcr.io/osgeo/gdal:ubuntu-small-${{ matrix.version }}
+
+      - name: Version GDAL de l image (ogrinfo --version)
+        run: |
+          set -euo pipefail
+          docker run --rm --pull never ghcr.io/osgeo/gdal:ubuntu-small-${{ matrix.version }} \
+            ogrinfo --version | tee sondage-version.txt
+
+      - name: Generation du SHP temoin (stdlib pure, sans GDAL)
+        run: |
+          set -euo pipefail
+          mkdir -p sondage-out
+          python3 scripts/gdal-sondage-temoin.py sondage-out | tee sondage-out/temoin-generation.txt
+
+      - name: Conversion ogr2ogr vers GeoJSON (image candidate)
+        run: |
+          set -euo pipefail
+          docker run --rm --pull never -v "$PWD:/work" -w /work \
+            ghcr.io/osgeo/gdal:ubuntu-small-${{ matrix.version }} \
+            ogr2ogr -f GeoJSON /work/sondage-out/temoin.geojson /work/sondage-out/temoin.shp
+
+      - name: Comparaison verbatim au temoin (tout ecart = reparation detectee, job en echec)
+        run: |
+          set -euo pipefail
+          python3 scripts/gdal-sondage-compare.py \
+            sondage-out/temoin.geojson sondage-out/temoin-attendu.json \
+            | tee sondage-out/compare.txt
+
+      - name: Resume du job (version + comptes)
+        if: always()
+        run: |
+          {
+            echo "### Sondage GDAL ${{ matrix.version }}"
+            echo
+            echo "- Image : \`ghcr.io/osgeo/gdal:ubuntu-small-${{ matrix.version }}\`"
+            echo "- Version lue (ogrinfo --version) :"
+            echo '```'
+            cat sondage-version.txt 2>/dev/null || echo "indisponible (pull ou run en echec)"
+            echo '```'
+            echo "- Comptes (sortie GeoJSON vs temoin verbatim) :"
+            echo '```'
+            cat sondage-out/compare.txt 2>/dev/null || echo "etape de comparaison non atteinte"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
