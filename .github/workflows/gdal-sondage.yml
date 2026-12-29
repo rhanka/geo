@@ -1,9 +1,11 @@
 # Sondage GDAL borne — lecture verbatim ou reparation du lecteur sur un anneau
 # invalide temoin (sommet consecutif duplique exact + auto-intersection simple).
 #
-# Decenchement MANUEL uniquement (workflow_dispatch) : aucun push, aucune PR.
-# Matrice limitee a deux versions a la fois (ordre swarm : peu de versions,
-# remote prioritaire). Aucun build local : tout tourne sur le runner GitHub.
+# Declenchement : push sur la branche de sondage uniquement (workflow_dispatch
+# exige la branche par defaut ; le push part de la version de la branche elle-meme).
+# Le workflow disparait avec la branche. Matrice limitee a deux versions a la fois
+# (ordre swarm : peu de versions, remote prioritaire). Aucun build local : tout
+# tourne sur le runner GitHub.
 #
 # Signal cherche : la comparaison compte les anneaux et les sommets du premier
 # polygone de la sortie GeoJSON et les compare au temoin source. Comptes
@@ -13,10 +15,16 @@
 name: gdal-sondage
 
 on:
-  workflow_dispatch:
+  push:
+    branches: [feat/gdal-sondage]
 
 permissions:
   contents: read
+
+# Une seule execution a la fois ; une relance ne tue pas un sondage en cours.
+concurrency:
+  group: gdal-sondage
+  cancel-in-progress: false
 
 jobs:
   sondage:
