@@ -57,7 +57,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p sondage-out
-          python3 scripts/gdal-sondage-temoin.py sondage-out | tee sondage-out/temoin-generation.txt
+          node scripts/gdal-sondage-temoin.mjs sondage-out | tee sondage-out/temoin-generation.txt
 
       - name: Conversion ogr2ogr vers GeoJSON (image candidate)
         run: |
@@ -69,7 +69,7 @@ jobs:
       - name: Comparaison verbatim au temoin (tout ecart = reparation detectee, job en echec)
         run: |
           set -euo pipefail
-          python3 scripts/gdal-sondage-compare.py \
+          node scripts/gdal-sondage-compare.mjs \
             sondage-out/temoin.geojson sondage-out/temoin-attendu.json \
             | tee sondage-out/compare.txt
 
