@@ -76,12 +76,15 @@ work/cadastre/
 
 # Coverage: outputs intermédiaires (régénérables via coverage-cli)
 work/coverage/track-events/
+work/coverage/.pv-*-progress-*.json
 
 # Local agent/runtime state (not source)
 .claude/
 .codex/
 .remote/
 .playwright-mcp/
+# Worktrees des lanes à rôle (flotte h2a) — chaque lane commite sur sa branche lane/<role>
+.lanes/
 
 # Legacy backup copied from the old geo-quebec workspace; kept on disk, not versioned
 work/legacy-geo-quebec/
@@ -94,3 +97,7 @@ work/coverage/seed-run.log
 
 # h2a workspace-local scratch / presence (local bus, coordination, not source)
 .h2a/
+
+# Phase A / candidate evidence kept off-repo (swarm 29/12): local proofs only,
+# never part of a full-tree read or commit.
+.evidence-phase-a/
