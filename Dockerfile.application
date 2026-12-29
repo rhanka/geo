@@ -1,0 +1,150 @@
+# syntax=docker/dockerfile:1
+#
+# IMAGE CANDIDATE APPLICATIVE GDAL 3.7.3 — rejeu Phase A (ordres swarm du 29/12).
+#
+# Derive du Dockerfile racine geo-api (la recette qui a produit le temoin
+# ghcr.io/rhanka/geo-api@sha256:8e572cb5… : User=1000, entrypoint
+# docker-entrypoint.sh, node 22, GDAL 3.6.2 via gdal-bin apt). Meme structure de
+# copies, meme symlink `geo`, meme entrypoint, meme USER 1000, meme EXPOSE 8787 ;
+# seule la chaine GDAL change : elle vient de la base osgeo/gdal 3.7.3 au lieu
+# de gdal-bin apt.
+#
+# Base EPINGLEE PAR DIGEST (index), dans les deux stages :
+#   sha256:1601823dca86e78b7abe39049166649625760dcbda5fe27406dbace2929df458
+# (releve du 29/12, re-verifie au build par candidate-app-build.yml qui refuse
+# le build si l'index a derive ; manifeste amd64 du meme releve :
+# sha256:9ed2af8603a0796b2430c66e6d2ae953e3ac9ed2f800df379d0846cd12185ff5).
+# Ubuntu 22.04, glibc 2.35.
+#
+# Node 22 LTS (v22.23.2, la version exacte du temoin) installe dans LES DEUX
+# stages depuis le tarball officiel nodejs.org, verifie contre SHASUMS256.txt
+# telecharge et contre le sha256 epingle ci-dessous (meme version dans les deux
+# stages pour la compatibilite glibc). Note assumee : le depot declare
+# engines.node >=26 ; ce candidat tourne deliberement sous Node 22 pour la
+# parite avec le temoin — npm ci n'emet que des avertissements EBADENGINE (aucun
+# engine-strict dans le depot) et le smoke CI verifie que le runner demarre.
+#
+# Runtime : apt-get update puis dist-upgrade des paquets (corrige les 12 HIGH
+# ubuntu du scan precedent, tous au statut « fixed ») + ca-certificates. GDAL
+# vient de la base : plus aucun gdal-bin apt.
+#
+# Labels CANDIDATE UNIQUEMENT (title / version ci-dessous). Aucun label de
+# production n'est pose ; les labels OSGeo heritage de la base (source,
+# revision=v3.7.3RC1) le sont par construction du FROM, pas copies. Le tag
+# pousse par candidate-app-build.yml est toujours `candidate-app-gdal37-<shortsha>`
+# — jamais l'etiquette de production. Rien dans cette image ne doit etre deploye
+# en preproduction ou en production : elle ne sert qu'au rejeu Phase A sur poste
+# (deploy/constraints/README.md, sections A1-A7).
+#
+# deploy/docker-entrypoint.sh est ajoute sur cette branche (verbatim de
+# feat/cadre-acquisition, octet-identique a l'entrypoint de l'image temoin) :
+# la migration hardened de main l'avait remplace par docker-entrypoint.cjs.
+#
+# Build context = la racine du monorepo.
+#
+#   docker build -f Dockerfile.application -t ghcr.io/rhanka/geo-fetch:candidate-app-gdal37-dev .
+
+ARG NODE_VERSION=22.23.2
+# sha256 du tarball officiel node-v22.23.2-linux-x64.tar.gz (nodejs.org SHASUMS256.txt).
+ARG NODE_TARBALL_SHA256=b294a556e639d64338823920e5866c21c02741742d2e1529ee1a225c1ec9252a
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Stage 1 — build : workspace complet installe et compile vers dist/.
+# ─────────────────────────────────────────────────────────────────────────────
+FROM ghcr.io/osgeo/gdal:ubuntu-small-3.7.3@sha256:1601823dca86e78b7abe39049166649625760dcbda5fe27406dbace2929df458 AS build
+ARG NODE_VERSION
+ARG NODE_TARBALL_SHA256
+WORKDIR /app
+
+# Node 22 LTS depuis le tarball officiel nodejs.org, verifie contre
+# SHASUMS256.txt (telecharge au build) ET contre le sha256 epingle ci-dessus.
+RUN set -eux; \
+    cd /tmp; \
+    curl -fsSLO "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.gz"; \
+    curl -fsSLO "https://nodejs.org/dist/v${NODE_VERSION}/SHASUMS256.txt"; \
+    grep " node-v${NODE_VERSION}-linux-x64.tar.gz\$" SHASUMS256.txt | sha256sum -c -; \
+    echo "${NODE_TARBALL_SHA256}  node-v${NODE_VERSION}-linux-x64.tar.gz" | sha256sum -c -; \
+    tar -xzf "node-v${NODE_VERSION}-linux-x64.tar.gz" -C /usr/local --strip-components=1; \
+    rm -f "node-v${NODE_VERSION}-linux-x64.tar.gz" SHASUMS256.txt; \
+    node --version
+
+# Copie du monorepo entier (le .dockerignore elague node_modules, caches,
+# donnees brutes, artefacts de build, etc.) puis installation contre le
+# lockfile committe.
+COPY . .
+RUN npm ci
+
+# Compile tous les packages du workspace vers leurs sorties dist/ (l'ordre
+# topologique est gere par scripts/run-workspaces.mjs).
+RUN npm run build
+
+# Arbre de dependances production seul, a copier dans le stage runtime.
+RUN npm prune --omit=dev
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Stage 2 — runtime : base GDAL 3.7.3 + Node 22 + dist/ de production seul.
+# ─────────────────────────────────────────────────────────────────────────────
+FROM ghcr.io/osgeo/gdal:ubuntu-small-3.7.3@sha256:1601823dca86e78b7abe39049166649625760dcbda5fe27406dbace2929df458 AS runtime
+ARG NODE_VERSION
+ARG NODE_TARBALL_SHA256
+WORKDIR /app
+
+ENV NODE_ENV=production \
+    PORT=8787 \
+    GEO_DATA_DIR=/data/normalized
+
+# Labels candidate uniquement — aucun label de production.
+LABEL org.opencontainers.image.title="geo-fetch-application-candidate-gdal-3.7.3" \
+      org.opencontainers.image.version="candidate-app-gdal37"
+
+# dist-upgrade : corrige les HIGH ubuntu au statut « fixed » du scan precedent ;
+# ca-certificates pour les telechargements HTTPS de l'acquisition.
+RUN apt-get update \
+ && apt-get dist-upgrade -y \
+ && apt-get install -y --no-install-recommends ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+
+# Meme installation Node que le stage build (meme version, meme double
+# verification sha256) — compatibilite glibc identique dans les deux stages.
+RUN set -eux; \
+    cd /tmp; \
+    curl -fsSLO "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.gz"; \
+    curl -fsSLO "https://nodejs.org/dist/v${NODE_VERSION}/SHASUMS256.txt"; \
+    grep " node-v${NODE_VERSION}-linux-x64.tar.gz\$" SHASUMS256.txt | sha256sum -c -; \
+    echo "${NODE_TARBALL_SHA256}  node-v${NODE_VERSION}-linux-x64.tar.gz" | sha256sum -c -; \
+    tar -xzf "node-v${NODE_VERSION}-linux-x64.tar.gz" -C /usr/local --strip-components=1; \
+    rm -f "node-v${NODE_VERSION}-linux-x64.tar.gz" SHASUMS256.txt; \
+    node --version
+
+# Copies identiques au Dockerfile racine geo-api : node_modules prune prod,
+# package.json, scripts et packages du stage build. Copier l'arbre entier
+# (moins les dev deps, elagues ci-dessus) garde les symlinks de workspace sous
+# node_modules/@sentropic/* intacts pour que le CLI `geo` resolve geo-core et
+# les libs sources de continent a l'execution.
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/package.json ./package.json
+COPY --from=build /app/scripts ./scripts
+COPY --from=build /app/packages ./packages
+
+# Symlink `geo` sur PATH, identique au Dockerfile racine (Job fetch/licenses).
+RUN ln -sf /app/packages/geo/dist/cli/cli.js /usr/local/bin/geo \
+ && chmod +x /app/packages/geo/dist/cli/cli.js
+
+# Entrypoint identique au Dockerfile racine : server.js lit un chemin resolu
+# relativement a sa propre localisation (/app/data/normalized) ; le pont
+# symlinke ce chemin fixe vers $GEO_DATA_DIR (defaut /data/normalized, le PVC
+# monte), pour que le CMD documente continue de fonctionner tandis que
+# l'emplacement des donnees reste piloté par l'environnement.
+COPY deploy/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+
+# Utilisateur non-root par UID numerique, comme le Dockerfile racine et le
+# temoin, pour que Kubernetes runAsNonRoot puisse verifier l'utilisateur.
+USER 1000
+
+EXPOSE 8787
+
+ENTRYPOINT ["docker-entrypoint.sh"]
+# Role par defaut : le serveur geo-api. Les Jobs surchargent la commande
+# (ex. node packages/geo/dist/constraints/cptaq-runner.js …).
+CMD ["node", "packages/geo/dist/api/server.js"]

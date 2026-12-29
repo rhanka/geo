@@ -1,0 +1,243 @@
+# Image CANDIDATE APPLICATIVE GDAL 3.7.3 — build CI borne (ordres swarm du 29/12).
+#
+# Construit Dockerfile.application (derive du Dockerfile racine geo-api : base
+# ghcr.io/osgeo/gdal:ubuntu-small-3.7.3 epinglee par digest d index, Node 22 LTS
+# v22.23.2 depuis le tarball officiel nodejs.org verifie contre SHASUMS256.txt,
+# runtime dist-upgrade + ca-certificates, copies identiques au Dockerfile
+# racine, symlink geo, entrypoint, USER 1000, EXPOSE 8787, labels candidate
+# uniquement) et pousse ghcr.io/rhanka/geo-fetch:candidate-app-gdal37-<shortsha>.
+# Jamais l'etiquette de production : le tag porte toujours « candidate-app ».
+# Rien n'est deploye en preproduction ni en production depuis ce workflow ;
+# l'image ne sert qu'au rejeu Phase A sur poste (deploy/constraints/README.md,
+# sections A1-A7).
+#
+# Declencheur : push sur feat/gdal-sondage UNIQUEMENT si Dockerfile.application
+# ou ce workflow changent. Le workflow disparait avec la branche.
+# Note : Dockerfile.application copie deploy/docker-entrypoint.sh — une modification
+# de ce seul fichier ne re-declenche pas ce workflow (filtre de paths voluntiers
+# limite aux deux fichiers ci-dessous, conformité ordres swarm du 29/12).
+name: candidate-app-build
+
+on:
+  push:
+    branches: [feat/gdal-sondage]
+    paths:
+      - Dockerfile.application
+      - .github/workflows/candidate-app-build.yml
+
+permissions:
+  contents: read
+
+# Une seule execution a la fois ; une relance ne tue pas un build en cours.
+concurrency:
+  group: candidate-app
+  cancel-in-progress: false
+
+jobs:
+  candidate-app:
+    name: candidate-app-gdal37
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+      image: ${{ steps.tags.outputs.image }}
+      tag: ${{ steps.tags.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Re-verification au build du digest d index epingle dans Dockerfile.application :
+      # si la base a derive, le build est refuse (il faudra reeingler deliberement).
+      - name: Re-verification du digest de base epingle (index)
+        run: |
+          set -euo pipefail
+          expected="sha256:1601823dca86e78b7abe39049166649625760dcbda5fe27406dbace2929df458"
+          out="$(docker buildx imagetools inspect ghcr.io/osgeo/gdal:ubuntu-small-3.7.3)"
+          echo "$out"
+          actual="$(awk '/^Digest:/{print $2; exit}' <<<"$out")"
+          amd64="$(grep -B2 'Platform:  linux/amd64' <<<"$out" | grep -o 'sha256:[a-f0-9]\{64\}' | head -1 || true)"
+          {
+            echo "### Base épinglee — re-verification au build"
+            echo
+            echo "- Index attendu : \`$expected\`"
+            echo "- Index reel   : \`$actual\`"
+            echo "- Manifeste amd64 : \`${amd64:-non parse}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::ghcr.io/osgeo/gdal:ubuntu-small-3.7.3 a derive du digest d'index epingle — build refuse (reepingler deliberement dans Dockerfile.application)."
+            exit 1
+          fi
+
+      - name: Compute candidate image tag
+        id: tags
+        run: |
+          set -euo pipefail
+          short="$(git rev-parse --short HEAD)"
+          echo "short=${short}" >> "$GITHUB_OUTPUT"
+          echo "tag=candidate-app-gdal37-${short}" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/rhanka/geo-fetch:candidate-app-gdal37-${short}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push candidate applicative image
+        id: build
+        uses: docker/build-push-action@v6
+        env:
+          # Build record (.dockerbuild) is never consumed: keep it 1 day, not 90.
+          DOCKER_BUILD_RECORD_RETENTION_DAYS: 1
+        with:
+          context: .
+          file: ./Dockerfile.application
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.tags.outputs.image }}
+          provenance: true
+          sbom: true
+
+      - name: Report immutable digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          IMAGE: ${{ steps.tags.outputs.image }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### Image candidate APPLICATIVE GDAL 3.7.3"
+            echo
+            echo "- Tag : \`${IMAGE}\`"
+            echo "- Digest : \`${DIGEST}\`"
+            echo "- Reference immutable : \`${IMAGE}@${DIGEST}\`"
+            echo "- Labels : org.opencontainers.image.title=geo-fetch-application-candidate-gdal-3.7.3, org.opencontainers.image.version=candidate-app-gdal37 (candidate uniquement)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Smoke DANS l image construite, tiree par digest : version GDAL, version
+      # Node, utilisateur non-root, et demarrage du runner CPTAQ (sans argument :
+      # il affiche son Usage et sort en 1 AVANT tout acces S3 — parseCptaqRunnerArgs
+      # precede cptaqRepositoryFromEnv ; --network none garanties supplementaires).
+      - name: Smoke dans l image construite (par digest)
+        env:
+          IMG: ghcr.io/rhanka/geo-fetch@${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          docker pull "$IMG"
+          {
+            echo "### Smoke dans l image applicative candidate (par digest)"
+            echo
+            echo "- Reference : \`$IMG\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          # 1. ogrinfo --version doit afficher GDAL 3.7.3
+          gdal_version="$(docker run --rm --network none --entrypoint ogrinfo "$IMG" --version 2>&1)"
+          echo "ogrinfo --version: $gdal_version"
+          grep -q "GDAL 3.7.3" <<<"$gdal_version" || { echo "::error::ogrinfo ne rapporte pas GDAL 3.7.3"; exit 1; }
+
+          # 2. node --version
+          node_version="$(docker run --rm --network none --entrypoint node "$IMG" --version 2>&1)"
+          echo "node --version: $node_version"
+
+          # 3. id = uid 1000 non-root (USER de l image)
+          user_cfg="$(docker image inspect "$IMG" --format '{{.Config.User}}')"
+          id_out="$(docker run --rm --network none --entrypoint id "$IMG" 2>&1)"
+          echo "Config.User=$user_cfg"
+          echo "id: $id_out"
+          [ "$user_cfg" = "1000" ] || { echo "::error::Config.User != 1000"; exit 1; }
+          grep -q "uid=1000" <<<"$id_out" || { echo "::error::uid 1000 absent de id"; exit 1; }
+          if grep -q "uid=0(root)" <<<"$id_out"; then echo "::error::le conteneur tourne en root"; exit 1; fi
+
+          # 4. le runner demarre : sans argument, Usage + exit 1 (aucun acces S3)
+          set +e
+          runner_out="$(docker run --rm --network none --entrypoint node "$IMG" packages/geo/dist/constraints/cptaq-runner.js 2>&1)"
+          runner_rc=$?
+          set -e
+          echo "runner exit=$runner_rc"
+          head -8 <<<"$runner_out"
+          [ "$runner_rc" -eq 1 ] || { echo "::error::exit inattendu du runner ($runner_rc)"; exit 1; }
+          grep -q "Usage: cptaq-normalize-serve" <<<"$runner_out" || { echo "::error::Usage du runner absent — le module ne s'est pas charge"; exit 1; }
+
+          {
+            echo "- ogrinfo --version : \`$gdal_version\` (GDAL 3.7.3 exige, verifie)"
+            echo "- node --version : \`$node_version\`"
+            echo "- Config.User : \`$user_cfg\` ; id : \`$id_out\` (uid 1000 non-root, verifie)"
+            echo "- runner sans argument : exit $runner_rc, Usage consigne ci-dessous (demarrage prouve, aucun acces S3, --network none)"
+            echo '```'
+            head -8 <<<"$runner_out"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Scan de failles de l image construite (trivy). INFORMATIF UNIQUEMENT :
+      # exit-code "0" et continue-on-error — le scan ne fait JAMAIS echouer le
+      # job. Motivation ecrite (exigence swarm du 29/12) : a ce stade candidate,
+      # le rapport alimente la fiche owner qui decide du GO/NO-GO ; un echec
+      # d'infrastructure du scan (DB trivy, reseau) ne doit pas bloquer la
+      # construction de l'image candidate, et l'acceptation des failles
+      # reste une decision owner, pas un criterio de pipeline. Les severites
+      # HIGH et CRITICAL sont listees dans le rapport texte (resume + artifact).
+      - name: Scan trivy — rapport texte HIGH/CRITICAL (informatif)
+        id: scan-text
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ghcr.io/rhanka/geo-fetch@${{ steps.build.outputs.digest }}
+          format: table
+          severity: HIGH,CRITICAL
+          exit-code: "0"
+          output: trivy-report.txt
+
+      - name: Scan trivy — JSON pour les comptes par severite (informatif)
+        id: scan-json
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ghcr.io/rhanka/geo-fetch@${{ steps.build.outputs.digest }}
+          format: json
+          severity: HIGH,CRITICAL
+          exit-code: "0"
+          output: trivy-report.json
+
+      - name: Resume du scan (texte + comptes par severite)
+        if: always()
+        run: |
+          set -uo pipefail
+          {
+            echo "### Scan de failles trivy (HIGH/CRITICAL) — informatif, ne conditionne pas le job"
+            echo
+            if [ -f trivy-report.txt ]; then
+              size=$(stat -c%s trivy-report.txt)
+              if [ "$size" -gt 900000 ]; then
+                echo "(rapport tronque dans ce resume ; version complete dans l'artifact)"
+                head -c 900000 trivy-report.txt
+              else
+                cat trivy-report.txt
+              fi
+            else
+              echo "Rapport texte indisponible (etape de scan non aboutie)."
+            fi
+            echo
+            echo "Comptes par severite :"
+            if [ -f trivy-report.json ]; then
+              counts=$(jq -r '[.Results[]?.Vulnerabilities[]? | .Severity] | group_by(.) | map("\(.[0]): \(length)") | join(", ")' trivy-report.json)
+              echo "- ${counts:-aucune vulnerabilite HIGH/CRITICAL}"
+            else
+              echo "- JSON indisponible"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload du rapport de scan
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-candidate-app-gdal37-${{ steps.tags.outputs.short }}
+          path: |
+            trivy-report.txt
+            trivy-report.json
+          if-no-files-found: warn
