@@ -1,15 +1,20 @@
-# Image CANDIDATE APPLICATIVE GDAL 3.7.3 — build CI borne (ordres swarm du 29/12).
+# Image CANDIDATE APPLICATIVE GDAL 3.7.3 — build CI borne (ordres swarm du 29/12,
+# v2 : reconstruction unique fermant tous les points avant Phase B).
 #
 # Construit Dockerfile.application (derive du Dockerfile racine geo-api : base
-# ghcr.io/osgeo/gdal:ubuntu-small-3.7.3 epinglee par digest d index, Node 22 LTS
-# v22.23.2 depuis le tarball officiel nodejs.org verifie contre SHASUMS256.txt,
-# runtime dist-upgrade + ca-certificates, copies identiques au Dockerfile
-# racine, symlink geo, entrypoint, USER 1000, EXPOSE 8787, labels candidate
-# uniquement) et pousse ghcr.io/rhanka/geo-fetch:candidate-app-gdal37-<shortsha>.
+# ghcr.io/osgeo/gdal:ubuntu-small-3.7.3 epinglee par digest d index, Node 26 LTS
+# v26.15.1 depuis le tarball officiel nodejs.org verifie contre SHASUMS256.txt
+# ET un sha256 epingle, runtime SANS npm ni corepack — arbre npm embarque et
+# liens npm/npx/corepack supprimes, verifies absents —, paquets apt figes sur
+# le snapshot Ubuntu date 20261228T000000Z si joignable depuis le runner sinon
+# dist-upgrade sur miroirs vivants comme v1, inventaire dpkg-query extrait en
+# artifact, copies identiques au Dockerfile racine, symlink geo, entrypoint,
+# USER 1000, EXPOSE 8787, labels candidate uniquement) et pousse
+# ghcr.io/rhanka/geo-fetch:candidate-app-gdal37-<shortsha>.
 # Jamais l'etiquette de production : le tag porte toujours « candidate-app ».
 # Rien n'est deploye en preproduction ni en production depuis ce workflow ;
 # l'image ne sert qu'au rejeu Phase A sur poste (deploy/constraints/README.md,
-# sections A1-A7).
+# sections A1-A7) et a la Phase B dry-serve sur accord owner.
 #
 # Declencheur : push sur feat/gdal-sondage UNIQUEMENT si Dockerfile.application
 # ou ce workflow changent. Le workflow disparait avec la branche.
@@ -121,9 +126,10 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       # Smoke DANS l image construite, tiree par digest : version GDAL, version
-      # Node, utilisateur non-root, et demarrage du runner CPTAQ (sans argument :
-      # il affiche son Usage et sort en 1 AVANT tout acces S3 — parseCptaqRunnerArgs
-      # precede cptaqRepositoryFromEnv ; --network none garanties supplementaires).
+      # Node (v26.x exige), utilisateur non-root, absence de npm/npx/corepack,
+      # et demarrage du runner CPTAQ (sans argument : il affiche son Usage et
+      # sort en 1 AVANT tout acces S3 — parseCptaqRunnerArgs precede
+      # cptaqRepositoryFromEnv ; --network none garanties supplementaires).
       - name: Smoke dans l image construite (par digest)
         env:
           IMG: ghcr.io/rhanka/geo-fetch@${{ steps.build.outputs.digest }}
@@ -141,9 +147,10 @@ jobs:
           echo "ogrinfo --version: $gdal_version"
           grep -q "GDAL 3.7.3" <<<"$gdal_version" || { echo "::error::ogrinfo ne rapporte pas GDAL 3.7.3"; exit 1; }
 
-          # 2. node --version
+          # 2. node --version doit etre v26.x (Node 26 LTS)
           node_version="$(docker run --rm --network none --entrypoint node "$IMG" --version 2>&1)"
           echo "node --version: $node_version"
+          grep -q '^v26\.' <<<"$node_version" || { echo "::error::node n'est pas en v26.x ($node_version)"; exit 1; }
 
           # 3. id = uid 1000 non-root (USER de l image)
           user_cfg="$(docker image inspect "$IMG" --format '{{.Config.User}}')"
@@ -154,7 +161,23 @@ jobs:
           grep -q "uid=1000" <<<"$id_out" || { echo "::error::uid 1000 absent de id"; exit 1; }
           if grep -q "uid=0(root)" <<<"$id_out"; then echo "::error::le conteneur tourne en root"; exit 1; fi
 
-          # 4. le runner demarre : sans argument, Usage + exit 1 (aucun acces S3)
+          # 4. npm, npx et corepack ABSENTS du runtime (command -v doit echouer)
+          set +e
+          npm_out="$(docker run --rm --network none --entrypoint sh "$IMG" -c 'command -v npm' 2>&1)"; npm_rc=$?
+          npx_out="$(docker run --rm --network none --entrypoint sh "$IMG" -c 'command -v npx' 2>&1)"; npx_rc=$?
+          cp_out="$(docker run --rm --network none --entrypoint sh "$IMG" -c 'command -v corepack' 2>&1)"; cp_rc=$?
+          node_ok="$(docker run --rm --network none --entrypoint node "$IMG" -e 'console.log("node seul ok", process.version)' 2>&1)"; node_rc=$?
+          set -e
+          echo "command -v npm: rc=$npm_rc out=$npm_out"
+          echo "command -v npx: rc=$npx_rc out=$npx_out"
+          echo "command -v corepack: rc=$cp_rc out=$cp_out"
+          echo "node seul: rc=$node_rc out=$node_ok"
+          [ "$npm_rc" -ne 0 ] || { echo "::error::npm present dans le runtime"; exit 1; }
+          [ "$npx_rc" -ne 0 ] || { echo "::error::npx present dans le runtime"; exit 1; }
+          [ "$cp_rc" -ne 0 ] || { echo "::error::corepack present dans le runtime"; exit 1; }
+          [ "$node_rc" -eq 0 ] || { echo "::error::node seul ne fonctionne pas"; exit 1; }
+
+          # 5. le runner demarre : sans argument, Usage + exit 1 (aucun acces S3)
           set +e
           runner_out="$(docker run --rm --network none --entrypoint node "$IMG" packages/geo/dist/constraints/cptaq-runner.js 2>&1)"
           runner_rc=$?
@@ -166,13 +189,46 @@ jobs:
 
           {
             echo "- ogrinfo --version : \`$gdal_version\` (GDAL 3.7.3 exige, verifie)"
-            echo "- node --version : \`$node_version\`"
+            echo "- node --version : \`$node_version\` (v26.x exige, verifie)"
             echo "- Config.User : \`$user_cfg\` ; id : \`$id_out\` (uid 1000 non-root, verifie)"
+            echo "- npm ABSENT (command -v npm rc=$npm_rc), npx ABSENT (rc=$npx_rc), corepack ABSENT (rc=$cp_rc) ; node seul fonctionne : \`$node_ok\`"
             echo "- runner sans argument : exit $runner_rc, Usage consigne ci-dessous (demarrage prouve, aucun acces S3, --network none)"
             echo '```'
             head -8 <<<"$runner_out"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Inventaire exact des paquets installes (dpkg-query) dans l image
+      # construite : consigne dans les preuves quel que soit le chemin apt
+      # pris au build (snapshot fige ou repli miroirs vivants). Artifact +
+      # resume ; la liste complete fait foi pour « ce qui est fige / non fige ».
+      - name: Inventaire des paquets installes (dpkg-query, preuves)
+        env:
+          IMG: ghcr.io/rhanka/geo-fetch@${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --entrypoint dpkg-query "$IMG" \
+            -W -f='${Package}\t${Version}\n' | sort > dpkg-query.txt
+          count=$(wc -l < dpkg-query.txt)
+          echo "paquets inventories: $count"
+          {
+            echo "### Inventaire des paquets installes (dpkg-query)"
+            echo
+            echo "- Image : \`$IMG\`"
+            echo "- $count paquets ; liste complete dans l'artifact \`packages-candidate-app-gdal37-${{ steps.tags.outputs.short }}\` (dpkg-query.txt)"
+            echo '```'
+            head -15 dpkg-query.txt
+            echo '…'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload de l inventaire des paquets
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: packages-candidate-app-gdal37-${{ steps.tags.outputs.short }}
+          path: dpkg-query.txt
+          if-no-files-found: warn
 
       # Scan de failles de l image construite (trivy). INFORMATIF UNIQUEMENT :
       # exit-code "0" et continue-on-error — le scan ne fait JAMAIS echouer le
