@@ -77,4 +77,4 @@ données dont la licence interdit la redistribution.
 
 ## Licence
 
-Code : [MIT](LICENSE). Données : licence amont de chaque source (voir le Source Manifest).
+Code : [Apache-2.0](LICENSE) (voir aussi [NOTICE](NOTICE)). Données : licence amont de chaque source (voir le Source Manifest).
